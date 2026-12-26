@@ -35,11 +35,20 @@ One evening of the group playing together, counted from midday to 6 am the next 
 _Avoid_: Session (Steam's word for a recording), event, batch
 
 **Group Lore**:
-The friend group's running gags, nicknames and who's who, written down by hand so that an LLM can understand in-jokes and names. One note for the whole group, together with its Lore Terms.
-_Avoid_: Context (overloaded), prompt
+What the friend group knows about itself and an outsider would miss: who's who, facts about its people, running gags and its own words, so that an LLM can understand in-jokes and names. It is all Lore Entries together and nothing beside them.
+_Avoid_: Context (overloaded), prompt, note (only a form that readers get it in)
+
+**Lore Entry**:
+One piece of Group Lore: a name as its heading, an explanation, the spellings of what is really said, the spellings it is often misheard as, the Persons it is about, and the moments in clips it comes from. Of one of four kinds:
+- **Person**: who someone is, by name or nickname, whether or not the library knows them as a Person. Pets count too.
+- **Fact**: something lasting that is true of someone.
+- **Gag**: something the group keeps joking about or repeating as a saying. A fact the group makes a joke of is a gag.
+- **Word**: a word of the group's own, with its meaning or only its spelling.
+
+_Avoid_: Lore item, note, profile (a Person's entries shown together, not a thing of its own)
 
 **Lore Terms**:
-The names and words of Group Lore listed one by one, spelled the way the group spells them, so that speech recognition and written text get them right.
+The spellings of all Lore Entries, written the way the group spells them, so that speech recognition and written text get them right. An entry's name and its misheard spellings are not among them.
 _Avoid_: Keyterms (the provider's word), vocabulary
 
 ### Clip context
