@@ -194,13 +194,20 @@ def _clip_json(clip, citations, video):
             'citations': citations}
 
 
+def _trim(video):
+    """{start, end} in seconds of what a trimmed Clip still plays (end None: to the end), None for
+    a whole one. Citations keep the times of the whole Clip."""
+    info = video.info if video else None
+    return {'start': info.start_time or 0, 'end': info.end_time} if info and info.has_crop else None
+
+
 def _title(video):
     return {'title': video.info.title if video and video.info else None}
 
 
 def entries_json(entries, admin=False):
-    """The entries as the library API gives them. `admin` adds what only an admin sees: `new` on
-    each clip, and `removed_clips`."""
+    """The entries as the library API gives them. `admin` adds what only the pages need: `new` and
+    `trim` on each clip, and `removed_clips`."""
     ids = {c.video_id for e in entries for c in [*e.clips, *(e.removed_clips if admin else [])]}
     videos = {v.video_id: v for v in Video.query.filter(Video.video_id.in_(ids)).options(joinedload(Video.info))}
 
@@ -214,7 +221,7 @@ def entries_json(entries, admin=False):
         for clip, citations in sorted(listed_clips(e), key=when):
             clips.append(_clip_json(clip, citations, videos.get(clip.video_id)))
             if admin:
-                clips[-1]['new'] = clip.unseen
+                clips[-1].update(new=clip.unseen, trim=_trim(videos.get(clip.video_id)))
         entry = {
             'id': e.id, 'kind': e.kind, 'name': e.name, 'explanation': e.explanation,
             'spellings': e.spellings, 'misheard': e.misheard,
@@ -233,16 +240,20 @@ def entries_json(entries, admin=False):
     return out
 
 
+def entries_of_clip(video_id):
+    """The entries that list the Clip, by kind and name."""
+    entries = LoreEntry.query.join(LoreClip).filter(LoreClip.video_id == video_id).all()
+    return [e for e in _in_order(entries) if _listed(e, video_id)]
+
+
 def context_section(video):
     """Clip Context `lore`: the entries that list the Clip, without their explanations. `times`
     are the seconds of its quotes; empty when only the title shows the entry."""
-    entries = LoreEntry.query.join(LoreClip).filter(LoreClip.video_id == video.video_id).all()
     out = []
-    for e in _in_order(entries):
-        for clip, citations in listed_clips(e):
-            if clip.video_id == video.video_id:
-                out.append({'id': e.id, 'kind': e.kind, 'name': e.name,
-                            'times': sorted({c['time'] for c in citations if c['time'] is not None})})
+    for e in entries_of_clip(video.video_id):
+        [citations] = [q for clip, q in listed_clips(e) if clip.video_id == video.video_id]
+        out.append({'id': e.id, 'kind': e.kind, 'name': e.name,
+                    'times': sorted({c['time'] for c in citations if c['time'] is not None})})
     return out
 
 

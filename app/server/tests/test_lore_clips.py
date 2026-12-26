@@ -183,3 +183,37 @@ def test_a_deleted_admin_leaves_the_entry_without_a_name(admin_client, user_clie
     assert resp.get_json()["last_change"]["by"]["username"] == "member"
     assert admin_client.delete(f"/api/admin/users/{member['id']}").status_code == 200
     assert only_entry(admin_client)["last_change"]["by"] is None
+
+
+def test_only_an_admin_gets_what_was_trimmed_off_a_clip(admin_client, app, gag, cite, upload_clip):
+    whole, trimmed = upload_clip("whole"), upload_clip("trimmed")
+    cite(gag, whole)
+    cite(gag, trimmed)
+    with app.app_context():
+        from fireshare import db
+        from fireshare.models import VideoInfo
+        info = VideoInfo.query.filter_by(video_id=trimmed).one()
+        info.has_crop, info.start_time, info.end_time = True, 2.5, None
+        db.session.commit()
+    trims = {c["video_id"]: c["trim"] for c in only_entry(admin_client)["clips"]}
+    assert trims == {whole: None, trimmed: {"start": 2.5, "end": None}}
+    assert all("trim" not in c for c in only_entry(admin_client, READ)["clips"])
+
+
+def test_an_admin_reads_the_entries_of_one_clip(admin_client, user_client, gag, add_lore, cite, upload_clip):
+    first, second, none = upload_clip("first"), upload_clip("second"), upload_clip("none")
+    word = add_lore("word", "Flunk", spellings=["Flunk"])
+    cite(gag, first, "lamp", 0.5)
+    cite(gag, second, "lamp", 0.5)
+    cite(word, second, "flunk", 0.25)
+    cite(word, first, "flunk", 0.25, later=True)  # a word doesn't list it
+
+    def entries(video_id):
+        return admin_client.get(f"{ADMIN}/entries?video_id={video_id}").get_json()["entries"]
+
+    every = admin_client.get(ADMIN).get_json()["entries"]
+    assert entries(second) == every and len(every) == 2
+    assert entries(first) == [e for e in every if e["id"] == gag["id"]]
+    assert entries(none) == []
+    assert admin_client.get(f"{ADMIN}/entries").status_code == 400
+    assert user_client.get(f"{ADMIN}/entries?video_id={first}").status_code == 403

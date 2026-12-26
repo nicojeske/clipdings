@@ -1,6 +1,7 @@
 """An admin's editing of Group Lore, in the browser only: a session, never a token.
 
 GET    /api/admin/group-lore               -> {note, terms, hash, entries: [entry]}
+GET    /api/admin/group-lore/entries?video_id=<id>  the entries that list this clip -> {entries: [entry]}
 POST   /api/admin/group-lore/entries       parts -> 201 entry
 PUT    /api/admin/group-lore/entries/<id>  the parts to change, the others stay -> 200 entry
 DELETE /api/admin/group-lore/entries/<id>  -> 204
@@ -14,12 +15,14 @@ PUT    /api/admin/group-lore/entries/<id>/clips/seen   {video_ids?: [id]}
 
 An entry is {id, kind, name, explanation, spellings, misheard, persons: [{id, name}], clips, words,
 began: hand|suggestion, last_change: {at, by}, removed_clips}:
-- clips, oldest first: {video_id, title, recorded_at, uploaded_at, added_at, new,
+- clips, oldest first: {video_id, title, recorded_at, uploaded_at, added_at, new, trim,
   citations: [{time: seconds|null, quote, source: speech|title|summary}]}. `added_at` null: it was
   there when the entry was accepted, else the agent added it then; `new`: no admin has looked yet.
+  `trim` {start, end|null}: what a trimmed clip still plays, else null; citations keep the times
+  of the whole clip.
 - words, a human's: {text, origin: brief|review_note|caption, compilation, written_at, video_id}.
 - removed_clips: {video_id, title, removed_at, removed_by}.
-The library API gives the same entries without `new` and `removed_clips`.
+The library API gives the same entries without `new`, `trim` and `removed_clips`.
 
 Parts to write: {kind: person|fact|gag|word, name, explanation, spellings: [text], misheard: [text],
 person_ids: [int]}. 400 {error} says what is wrong with them, 404 {error} for an unknown entry.
@@ -54,6 +57,15 @@ def _not_found(what='Lore Entry'):
 @strict_admin_required
 def get_group_lore():
     return jsonify(service.lore_json(admin=True))
+
+
+@group_lore_admin.route('/entries', methods=['GET'])
+@strict_admin_required
+def get_entries_of_clip():
+    video_id = request.args.get('video_id')
+    if not video_id:
+        raise service.LoreError('video_id says of which clip.')
+    return jsonify(entries=service.entries_json(service.entries_of_clip(video_id), admin=True))
 
 
 @group_lore_admin.route('/entries', methods=['POST'])
