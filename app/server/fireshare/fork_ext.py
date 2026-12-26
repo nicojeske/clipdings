@@ -14,6 +14,7 @@ from . import db, logger
 
 def register(app, init_schedule=False):
     from .group_lore.routes import group_lore_admin
+    from .group_lore.suggestion_routes import lore_suggestions_api
     from .library_api import library_api
     from .library_api.tokens import api_tokens_admin
     from .persons.routes import persons_api
@@ -22,8 +23,8 @@ def register(app, init_schedule=False):
     from .review.routes import review_api
     from .enrichment.routes import enrichment_admin
     from .enrichment.clip_status import clip_enrichment
-    for blueprint in (group_lore_admin, library_api, api_tokens_admin, persons_api, speakers_api, voices_api,
-                      corrections_api, review_api, enrichment_admin, clip_enrichment):
+    for blueprint in (group_lore_admin, lore_suggestions_api, library_api, api_tokens_admin, persons_api, speakers_api,
+                      voices_api, corrections_api, review_api, enrichment_admin, clip_enrichment):
         app.register_blueprint(blueprint)
 
     from . import enrichment

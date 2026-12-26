@@ -88,7 +88,7 @@ def delete_entry(entry_id):
     entry = service.get_entry(entry_id)
     if entry is None:
         return _not_found()
-    service.delete_entry(entry)
+    service.delete_entry(entry, current_user)
     db.session.commit()
     return '', 204
 
