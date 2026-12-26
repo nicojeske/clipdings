@@ -1,0 +1,115 @@
+// Small pieces the lore page and the clip's page share.
+import React from 'react'
+import { Link as RouterLink } from 'react-router-dom'
+import { Box, Button, Chip, IconButton, Tooltip, Typography } from '@mui/material'
+import CloseIcon from '@mui/icons-material/Close'
+import OpenInNewIcon from '@mui/icons-material/OpenInNew'
+import PlayArrowIcon from '@mui/icons-material/PlayArrow'
+import { citationLabel, day, KINDS, playFrom, watchPath, wordsOrigin } from './loreModel'
+
+export const muted = '#FFFFFFB3'
+export const faint = '#FFFFFF80'
+export const NEW_COLOR = '#3EE07F'
+export const danger = '#FF7A86' // the theme's red is too dark to read on these pages
+export const btn = { ml: 0, px: 1.5, py: 0.75 }
+
+// A real button without a button's looks, for rows and words that can be clicked.
+export const plainButton = {
+  appearance: 'none', border: 0, m: 0, p: 0, bgcolor: 'transparent', color: 'inherit', font: 'inherit', textAlign: 'left', cursor: 'pointer',
+  '&:focus-visible': { outline: '2px solid #3399FF', outlineOffset: '-2px' },
+}
+
+export const Tag = ({ color, children }) => (
+  <Box component="span" sx={{ display: 'inline-block', fontSize: 11, fontWeight: 700, lineHeight: '18px', px: 0.75, borderRadius: '4px', color, bgcolor: `${color}22`, whiteSpace: 'nowrap' }}>
+    {children}
+  </Box>
+)
+export const KindTag = ({ kind }) => <Tag color={KINDS[kind].color}>{KINDS[kind].label}</Tag>
+export const Label = ({ children, sx }) => <Typography sx={{ fontSize: 12, color: faint, fontWeight: 600, mb: 0.5, ...sx }}>{children}</Typography>
+
+export const Spellings = ({ spellings, misheard }) => (
+  <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, alignItems: 'center' }}>
+    {spellings.map((s) => <Chip key={s} size="small" label={s} sx={{ bgcolor: '#FFFFFF1A' }} />)}
+    {misheard.map((s) => (
+      <Tooltip key={s} title="How speech recognition writes it wrong">
+        <Chip size="small" variant="outlined" label={s} sx={{ color: faint, borderStyle: 'dashed' }} />
+      </Tooltip>
+    ))}
+  </Box>
+)
+
+// The question before something that can't be undone, in place of what was clicked.
+export const Confirm = ({ children, yes, onYes, onNo }) => (
+  <Box role="alertdialog" aria-label={yes} sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', borderRadius: '8px', bgcolor: '#FF7A861A', px: 1.5, py: 1 }}>
+    <Typography sx={{ fontSize: 13, color: 'white', flex: '1 1 150px' }}>{children}</Typography>
+    <Button size="small" color="inherit" autoFocus onClick={onYes} sx={{ ml: 0, color: danger }}>{yes}</Button>
+    <Button size="small" color="inherit" onClick={onNo} sx={{ ml: 0 }}>Keep</Button>
+  </Box>
+)
+export const ConfirmRemoveClip = ({ onYes, onNo }) => (
+  <Confirm yes="Remove clip" onYes={onYes} onNo={onNo}>Doesn&apos;t this clip show the gag? The agent won&apos;t add it again.</Confirm>
+)
+
+const iconSx = { p: 0.25, color: faint }
+
+// Reading the lore again gives new objects, so a cue is known by what it holds.
+const isPlaying = (cue, clip, c) =>
+  Boolean(cue) && cue.clip.video_id === clip.video_id && cue.citation.time === c.time && cue.citation.quote === c.quote
+
+// A clip an entry lists, with its quotes; a click on one plays it. `playing` is what the
+// player is at (a cue). `onRemove` only where the clip can be removed.
+export const ClipCitations = ({ clip, onPlay, playing, onRemove }) => {
+  const [asking, setAsking] = React.useState(false)
+  const first = clip.citations[0]
+  return (
+    <Box data-testid="lore-clip" sx={{ mb: 0.5 }}>
+      {clip.citations.map((c, i) => {
+        const active = isPlaying(playing, clip, c)
+        const cut = playFrom(c, clip.trim) === null
+        return (
+          <Box
+            key={i} component="button" type="button" disabled={cut} onClick={() => onPlay(clip, c)}
+            title={cut ? 'This part was trimmed off the clip' : undefined}
+            sx={{
+              ...plainButton, display: 'flex', gap: 1, alignItems: 'flex-start', width: '100%', px: 1, pt: 0.75, pb: 0.25, borderRadius: '8px',
+              bgcolor: active ? '#3399FF26' : 'transparent', '&:hover': { bgcolor: active ? '#3399FF26' : '#FFFFFF0D' },
+              '&:disabled': { opacity: 0.5, cursor: 'default' },
+            }}
+          >
+            <Box component="span" sx={{ display: 'flex', alignItems: 'center', color: active ? '#66B2FF' : muted, minWidth: 58, fontSize: 13, fontVariantNumeric: 'tabular-nums' }}>
+              <PlayArrowIcon sx={{ fontSize: 18 }} /> {citationLabel(c)}
+            </Box>
+            <Typography component="span" sx={{ flex: 1, minWidth: 0, fontSize: 14, color: 'white', lineHeight: 1.4, overflowWrap: 'anywhere' }}>
+              „{c.quote}“ {i === 0 && clip.new && <Tag color={NEW_COLOR}>new clip</Tag>} {c.source === 'summary' && <Tag color="#B2BAC2">from summary</Tag>}
+            </Typography>
+          </Box>
+        )
+      })}
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, pl: '74px', pr: 1 }}>
+        <Typography noWrap sx={{ fontSize: 12, color: faint, flex: 1, minWidth: 0 }}>
+          {clip.title || 'Untitled'} · {day(clip.recorded_at || clip.uploaded_at)}
+          {clip.added_at && ` · added by the agent, ${day(clip.added_at)}`}
+        </Typography>
+        <Tooltip title="Open the clip's page">
+          <IconButton component={RouterLink} to={watchPath(clip.video_id, first, clip.trim)} size="small" aria-label="Open the clip's page" sx={iconSx}>
+            <OpenInNewIcon sx={{ fontSize: 15 }} />
+          </IconButton>
+        </Tooltip>
+        {onRemove && (
+          <Tooltip title="Wrong clip: remove it. The agent won't add it again.">
+            <IconButton size="small" onClick={() => setAsking(true)} aria-label="Remove this clip" sx={iconSx}><CloseIcon sx={{ fontSize: 16 }} /></IconButton>
+          </Tooltip>
+        )}
+      </Box>
+      {asking && <Box sx={{ mt: 0.5 }}><ConfirmRemoveClip onYes={() => onRemove(clip)} onNo={() => setAsking(false)} /></Box>}
+    </Box>
+  )
+}
+
+export const HumanWords = ({ words }) =>
+  words.map((w, i) => (
+    <Box key={i} sx={{ borderRadius: '8px', bgcolor: '#CE93D81A', px: 1.5, py: 1, mb: 0.5 }}>
+      <Typography sx={{ fontSize: 14, color: 'white', overflowWrap: 'anywhere' }}>„{w.text}“</Typography>
+      <Typography sx={{ fontSize: 12, color: '#CE93D8' }}>{wordsOrigin(w)}</Typography>
+    </Box>
+  ))
