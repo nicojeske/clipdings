@@ -42,7 +42,7 @@ _Avoid_: Context (overloaded), prompt, note (only a form that readers get it in)
 One piece of Group Lore: a name as its heading, an explanation, the spellings of what is really said, the spellings it is often misheard as, the Persons it is about, and what it rests on: moments in clips, or a human's own words. Of one of four kinds:
 - **Person**: who someone is, by name or nickname, whether or not the library knows them as a Person. Pets count too.
 - **Fact**: something lasting that is true of someone.
-- **Gag**: something the group keeps joking about or repeating as a saying. A fact the group makes a joke of is a gag.
+- **Gag**: something the group keeps joking about or repeating as a saying. A fact the group makes a joke of is a gag. It lists every clip known to show it, not only those that first proved it.
 - **Word**: a word of the group's own, with its meaning or only its spelling.
 
 _Avoid_: Lore item, note, profile (a Person's entries shown together, not a thing of its own)
