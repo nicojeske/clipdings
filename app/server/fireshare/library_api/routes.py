@@ -3,7 +3,7 @@ from datetime import datetime
 from flask import jsonify, request
 
 from ..compilation import compilation_ids
-from ..group_lore import get_group_lore
+from ..group_lore.service import library_json
 from ..models import Video
 from . import auth, library_api, versioning
 from .context import assemble_clip_context, effective_time
@@ -63,4 +63,6 @@ def clips_context():
 
 @library_api.route('/group-lore')
 def group_lore():
-    return jsonify(get_group_lore())
+    """{note, terms, hash, entries}: the note and Lore Terms generated from the Lore Entries, and
+    the entries themselves with their clips and human's words."""
+    return jsonify(library_json())

@@ -365,3 +365,13 @@ def teach(client, video_id, label, person_id):
     Profile learns from it (naming alone writes no voice sample)."""
     assert confirm_speaker(client, video_id, label, person_id).status_code == 200
     assert client.put(f"/api/clips/{video_id}/reviewed").status_code == 200
+
+
+@pytest.fixture
+def add_lore(admin_client):
+    """add_lore(kind, name, **parts) -> the new Lore Entry, written by the admin."""
+    def add(kind, name, **parts):
+        resp = admin_client.post("/api/admin/group-lore/entries", json={"kind": kind, "name": name, **parts})
+        assert resp.status_code == 201, resp.get_data(as_text=True)
+        return resp.get_json()
+    return add

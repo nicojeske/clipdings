@@ -151,9 +151,7 @@ def build_prompt(title, game, duration, lines, lore):
             f'Title: {title or "unknown"}\nGame: {game or "unknown"}\nDuration: {duration:.0f} s\n')
     parts = [head]
     if lore.get('note'):
-        parts.append(f'Group background (nicknames, running gags):\n{lore["note"]}\n')
-    if lore.get('terms'):
-        parts.append('Terms and names that may be heard: ' + ', '.join(lore['terms']) + '\n')
+        parts.append(f'Group background (nicknames, facts, running gags, own words):\n{lore["note"]}\n')
     parts.append('Transcript (speaker labels are anonymous; a word marked (?) was hard to hear and may be '
                  'misheard, so do not build on it alone):\n' + ('\n'.join(lines) if lines else '(no speech)') + '\n')
     parts.append(SCHEMA)

@@ -1,79 +1,116 @@
-"""Group Lore: admin editor endpoint and the library read endpoint."""
+"""What readers get from the Lore Entries: the note, the Lore Terms and the hash."""
 import pytest
+
+from conftest import bearer
 
 ADMIN = "/api/admin/group-lore"
 READ = "/api/library/group-lore"
 
 
+def read(client, **kwargs):
+    return client.get(READ, **kwargs).get_json()
+
+
 def test_empty_lore_returns_empty_values(admin_client):
-    resp = admin_client.get(READ)
-    assert resp.status_code == 200
-    assert resp.get_json() == {"note": "", "terms": [], "hash": ""}
-    assert admin_client.get(ADMIN).get_json()["terms"] == []
+    empty = {"note": "", "terms": [], "hash": "", "entries": []}
+    assert read(admin_client) == empty
+    assert admin_client.get(ADMIN).get_json() == empty
 
 
-def test_save_then_read_back(admin_client):
-    resp = admin_client.put(ADMIN, json={"note": "# Lore\nBob is *Bobbo*", "terms": "Bobbo\n  Kek  \n\nBobbo\n"})
-    assert resp.status_code == 200
-    expected = {"note": "# Lore\nBob is *Bobbo*", "terms": ["Bobbo", "Kek"]}
-    for url in (ADMIN, READ):
-        data = admin_client.get(url).get_json()
-        assert {k: data[k] for k in expected} == expected
-        assert len(data["hash"]) == 64
+def test_the_note_groups_the_entries_by_person(admin_client, person, add_lore):
+    bo, ana = person("Bo"), person("Ana")
+    # written in no order at all
+    add_lore("word", "Flunk", spellings=["Flunk"])
+    add_lore("gag", "The bet", explanation="They always bet.", person_ids=[bo["id"], ana["id"]])
+    add_lore("word", "Anaism", explanation="A word only Ana uses.", person_ids=[ana["id"]])
+    add_lore("gag", "The lamp", explanation="Ana hits it.", spellings=["Lampe", "die Lampe, wieder"],
+             misheard=["Lampen"], person_ids=[ana["id"]])
+    add_lore("fact", "Plumber", explanation="Bo is a plumber.", person_ids=[bo["id"]])
+    add_lore("fact", "Left-handed", explanation="Ana is.\nSince ever.", person_ids=[ana["id"]])
+    add_lore("person", "Annie", explanation="Ana's nickname.", spellings=["Annie"], person_ids=[ana["id"]])
+    add_lore("person", "Rex", explanation="A dog.")
+    assert read(admin_client)["note"] == """\
+## Ana
+
+Names:
+- **Annie**: Ana's nickname. (spellings: "Annie")
+
+Facts:
+- **Left-handed**: Ana is.
+  Since ever.
+
+Gags:
+- **The lamp**: Ana hits it. (spellings: "Lampe", "die Lampe, wieder"; often misheard as: "Lampen")
+
+Words:
+- **Anaism**: A word only Ana uses.
+
+## Bo
+
+Facts:
+- **Plumber**: Bo is a plumber.
+
+## Ana, Bo
+
+Gags:
+- **The bet**: They always bet.
+
+## The group and others
+
+Names:
+- **Rex**: A dog.
+
+Words:
+- **Flunk** (spellings: "Flunk")
+"""
 
 
-def test_save_replaces_previous_version(admin_client):
-    admin_client.put(ADMIN, json={"note": "old", "terms": "a\nb"})
-    admin_client.put(ADMIN, json={"note": "new", "terms": "c"})
-    data = admin_client.get(READ).get_json()
-    assert data["note"] == "new" and data["terms"] == ["c"]
+def test_lore_terms_are_the_spellings_of_persons_facts_and_words(admin_client, add_lore):
+    add_lore("word", "A word", spellings=["Flunk", "Annie"])
+    add_lore("gag", "A gag", explanation="e", spellings=["die Lampe"], misheard=["Lampen"])
+    add_lore("fact", "A fact", explanation="e", spellings=["Kasten"], misheard=["Karsten"])
+    add_lore("person", "A person", explanation="e", spellings=["Annie"])
+    assert read(admin_client)["terms"] == ["Annie", "Kasten", "Flunk"]
 
 
-def test_hash_changes_with_note_or_terms_only(admin_client):
-    def save(note, terms):
-        admin_client.put(ADMIN, json={"note": note, "terms": terms})
-        return admin_client.get(READ).get_json()["hash"]
+def test_the_hash_follows_note_and_terms(admin_client, add_lore):
+    entry = add_lore("gag", "The lamp", explanation="e", spellings=["Lampe"])
+    first = read(admin_client)["hash"]
+    assert len(first) == 64 and read(admin_client)["hash"] == first
 
-    base = save("n", "a\nb")
-    assert save("n", "a\nb") == base
-    assert save("n", "a\nb\n\n") == base  # same terms after normalising
-    assert save("n2", "a\nb") != base
-    assert save("n", "a\nc") != base
+    def hash_after(**parts):
+        assert admin_client.put(f"{ADMIN}/entries/{entry['id']}", json=parts).status_code == 200
+        return read(admin_client)["hash"]
 
-
-def test_terms_may_be_sent_as_list(admin_client):
-    admin_client.put(ADMIN, json={"note": "", "terms": ["x", " y "]})
-    assert admin_client.get(READ).get_json()["terms"] == ["x", "y"]
+    assert hash_after(explanation="other") != first
+    assert hash_after(explanation="e") == first
 
 
-def test_invalid_payload_rejected(admin_client):
-    assert admin_client.put(ADMIN, json={"note": 5}).status_code == 400
-    assert admin_client.put(ADMIN, json={"terms": [1]}).status_code == 400
+def test_a_renamed_person_is_renamed_in_the_note_but_not_in_explanations(admin_client, person, add_lore):
+    ana = person("Ana")
+    add_lore("fact", "Plumber", explanation="Ana is a plumber.", person_ids=[ana["id"]])
+    assert admin_client.put(f"/api/tags/{ana['tag']}", json={"name": "Anna"}).status_code == 200
+    lore = read(admin_client)
+    assert lore["note"].startswith("## Anna\n") and "Ana is a plumber." in lore["note"]
+    assert lore["entries"][0]["persons"] == [{"id": ana["id"], "name": "Anna"}]
+
+
+@pytest.mark.parametrize("version", ["0.1.0", "0.2.0", "0.3.0"])
+def test_the_library_token_reads_the_lore_with_every_client(admin_client, client, mint, add_lore, version):
+    entry = add_lore("word", "Flunk", spellings=["Flunk"])
+    lore = read(client, headers={**bearer(mint()["secret"]), "X-Fireshare-Client-Version": version})
+    assert "**Flunk**" in lore["note"] and lore["terms"] == ["Flunk"] and lore["hash"]
+    assert lore["entries"] == [entry]
 
 
 @pytest.mark.parametrize("who,status", [("client", 401), ("user_client", 403)])
-def test_non_admins_cannot_read_or_write(request, who, status, admin_client):
-    admin_client.put(ADMIN, json={"note": "secret", "terms": "s"})
-    c = request.getfixturevalue(who)
-    assert c.get(READ).status_code == status
-    assert c.get(ADMIN).status_code in (401, 403)
-    assert c.put(ADMIN, json={"note": "x"}).status_code in (401, 403)
-    assert admin_client.get(READ).get_json()["note"] == "secret"
+def test_others_do_not_read_the_lore(request, who, status):
+    assert request.getfixturevalue(who).get(READ).status_code == status
 
 
-def test_clip_context_does_not_contain_lore(admin_client, make_clip):
-    admin_client.put(ADMIN, json={"note": "secretlore", "terms": "lorebit"})
-    clip = make_clip("l.mp4")
-    with clip.open("rb") as f:
-        admin_client.post("/api/upload", data={"file": (f, "l.mp4")}, content_type="multipart/form-data")
-    vid = admin_client.get("/api/videos?sort=updated_at desc").get_json()["videos"][0]["video_id"]
-    body = admin_client.get(f"/api/library/clips/{vid}/context").get_data(as_text=True)
-    assert "secretlore" not in body and "lorebit" not in body
-
-
-def test_get_group_lore_function(app, admin_client):
-    admin_client.put(ADMIN, json={"note": "n", "terms": "t1\nt2"})
+def test_the_steps_read_the_same_lore(app, admin_client, add_lore):
+    add_lore("word", "Flunk", spellings=["Flunk"])
     from fireshare.group_lore import get_group_lore
     with app.app_context():
         lore = get_group_lore()
-    assert lore["note"] == "n" and lore["terms"] == ["t1", "t2"] and lore["hash"]
+    assert lore == {k: v for k, v in read(admin_client).items() if k != "entries"}

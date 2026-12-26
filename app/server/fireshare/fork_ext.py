@@ -11,7 +11,7 @@ from . import db, logger
 
 
 def register(app, init_schedule=False):
-    from .group_lore import group_lore_admin
+    from .group_lore.routes import group_lore_admin
     from .library_api import library_api
     from .library_api.tokens import api_tokens_admin
     from .persons.routes import persons_api
