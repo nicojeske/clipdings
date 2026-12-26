@@ -5,7 +5,23 @@ POST   /api/admin/group-lore/entries       parts -> 201 entry
 PUT    /api/admin/group-lore/entries/<id>  the parts to change, the others stay -> 200 entry
 DELETE /api/admin/group-lore/entries/<id>  -> 204
 
-Parts: {kind: person|fact|gag|word, name, explanation, spellings: [text], misheard: [text],
+DELETE /api/admin/group-lore/entries/<id>/clips/<video_id>
+       The clip doesn't show this gag, and is never added to it again -> 200 entry. 400 for an
+       entry that is no gag, 404 when the gag doesn't list the clip.
+PUT    /api/admin/group-lore/entries/<id>/clips/seen   {video_ids?: [id]}
+       An admin has looked at these clips (left out: at all of the entry's) -> 200 entry. Send
+       the ones that were shown: another may have joined meanwhile.
+
+An entry is {id, kind, name, explanation, spellings, misheard, persons: [{id, name}], clips, words,
+began: hand|suggestion, last_change: {at, by}, removed_clips}:
+- clips, oldest first: {video_id, title, recorded_at, uploaded_at, added_at, new,
+  citations: [{time: seconds|null, quote, source: speech|title|summary}]}. `added_at` null: it was
+  there when the entry was accepted, else the agent added it then; `new`: no admin has looked yet.
+- words, a human's: {text, origin: brief|review_note|caption, compilation, written_at, video_id}.
+- removed_clips: {video_id, title, removed_at, removed_by}.
+The library API gives the same entries without `new` and `removed_clips`.
+
+Parts to write: {kind: person|fact|gag|word, name, explanation, spellings: [text], misheard: [text],
 person_ids: [int]}. 400 {error} says what is wrong with them, 404 {error} for an unknown entry.
 """
 from flask import Blueprint, jsonify, request
@@ -25,6 +41,10 @@ def _refused(e):
     return jsonify(error=str(e)), 400
 
 
+def _entry_json(entry):
+    return jsonify(service.entries_json([entry], admin=True)[0])
+
+
 def _not_found(what='Lore Entry'):
     db.session.rollback()
     return jsonify(error=f'{what} not found.'), 404
@@ -33,7 +53,7 @@ def _not_found(what='Lore Entry'):
 @group_lore_admin.route('', methods=['GET'])
 @strict_admin_required
 def get_group_lore():
-    return jsonify(service.library_json())
+    return jsonify(service.lore_json(admin=True))
 
 
 @group_lore_admin.route('/entries', methods=['POST'])
@@ -43,7 +63,7 @@ def get_group_lore():
 def add_entry():
     entry = service.add_entry(request.json_body, current_user)
     db.session.commit()
-    return jsonify(service.entry_json(entry)), 201
+    return _entry_json(entry), 201
 
 
 @group_lore_admin.route('/entries/<entry_id>', methods=['PUT'])
@@ -57,7 +77,7 @@ def edit_entry(entry_id):
         return _not_found()
     service.edit_entry(entry, request.json_body, current_user)
     db.session.commit()
-    return jsonify(service.entry_json(entry))
+    return _entry_json(entry)
 
 
 @group_lore_admin.route('/entries/<entry_id>', methods=['DELETE'])
@@ -71,3 +91,34 @@ def delete_entry(entry_id):
     service.delete_entry(entry)
     db.session.commit()
     return '', 204
+
+
+@group_lore_admin.route('/entries/<entry_id>/clips/<video_id>', methods=['DELETE'])
+@strict_admin_required
+@demo_restrict
+def remove_clip(entry_id, video_id):
+    lock_writes()
+    entry = service.get_entry(entry_id)
+    if entry is None:
+        return _not_found()
+    if not service.remove_clip(entry, video_id, current_user):
+        return _not_found('Clip of this entry')
+    db.session.commit()
+    return _entry_json(entry)
+
+
+@group_lore_admin.route('/entries/<entry_id>/clips/seen', methods=['PUT'])
+@strict_admin_required
+@demo_restrict
+@json_body
+def mark_clips_seen(entry_id):
+    video_ids = request.json_body.get('video_ids')
+    if video_ids is not None and not (isinstance(video_ids, list) and all(isinstance(i, str) for i in video_ids)):
+        raise service.LoreError('video_ids must be a list of clip ids.')
+    lock_writes()
+    entry = service.get_entry(entry_id)
+    if entry is None:
+        return _not_found()
+    service.mark_seen(entry, video_ids)
+    db.session.commit()
+    return _entry_json(entry)

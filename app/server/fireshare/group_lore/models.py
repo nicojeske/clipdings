@@ -45,7 +45,8 @@ class LoreEntry(db.Model):
     changed_by = db.relationship(User, backref=backref('lore_entries_changed'))
     persons = db.relationship(Person, secondary=entry_person, backref=backref('lore_entries'))
     clips = db.relationship('LoreClip', cascade='all, delete-orphan', backref='entry')
-    removed_clips = db.relationship('RemovedLoreClip', cascade='all, delete-orphan', backref='entry')
+    removed_clips = db.relationship('RemovedLoreClip', cascade='all, delete-orphan',
+                                    order_by='RemovedLoreClip.removed_at', backref='entry')
     words = db.relationship('LoreWords', cascade='all, delete-orphan', order_by='LoreWords.id', backref='entry')
 
 

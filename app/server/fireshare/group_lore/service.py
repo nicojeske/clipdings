@@ -4,13 +4,15 @@ All functions need an app context. Writes are staged; the caller commits.
 """
 import hashlib
 import json
+from datetime import datetime
 
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import joinedload, selectinload
 
 from .. import db
 from ..clock import iso, utcnow
+from ..models import Video
 from ..persons import Person
-from .models import GAG, HAND, KINDS, WORD, LoreEntry
+from .models import GAG, HAND, KINDS, SUMMARY, TITLE, WORD, LoreClip, LoreEntry, LoreWords, RemovedLoreClip
 
 MAX_NAME = 200
 EMPTY = {'kind': None, 'name': '', 'explanation': '', 'spellings': [], 'misheard': [], 'person_ids': []}
@@ -102,29 +104,146 @@ def delete_entry(entry):
     db.session.delete(entry)
 
 
+# ---- clips and human's words ----
+
+def listed_clips(entry):
+    """[(LoreClip, its citations)] of the Clips the entry lists. A gag lists every Clip known to
+    show it, but never by a summary; the other kinds only the Clips that proved them. What a kind
+    doesn't list stays stored, so nothing is lost when an admin tries another kind."""
+    if entry.kind != GAG:
+        return [(c, c.citations) for c in entry.clips if c.added_at is None]
+    shown = [(c, [q for q in c.citations if q['source'] != SUMMARY]) for c in entry.clips]
+    return [(c, citations) for c, citations in shown if citations]
+
+
+def _listed(entry, video_id):
+    return next((c for c, _ in listed_clips(entry) if c.video_id == video_id), None)
+
+
+def add_clip(entry, video_id, citations, later=False):
+    """Stage: the entry lists the Clip with `citations` ([{quote, source, time}], checked by the
+    caller; a title has no time). One it lists already gets the citations it lacks. `later`: it
+    joins an accepted entry, and is marked until an admin has looked. LoreError for a Clip an
+    admin removed from the entry."""
+    if any(r.video_id == video_id for r in entry.removed_clips):
+        raise LoreError('An admin removed this clip from the entry.')
+    clip = next((c for c in entry.clips if c.video_id == video_id), None)
+    if clip is None:
+        clip = LoreClip(video_id=video_id, citations=[], added_at=utcnow() if later else None, unseen=later)
+        entry.clips.append(clip)
+    new = [{'time': None if c['source'] == TITLE else c.get('time'), 'quote': c['quote'], 'source': c['source']}
+           for c in citations]
+    clip.citations = clip.citations + [c for c in new if c not in clip.citations]
+
+
+def add_words(entry, text, origin, compilation=None, written_at=None, video_id=None):
+    """Stage: the entry rests on a human's words. `origin`: brief, review_note or caption."""
+    entry.words.append(LoreWords(text=text, origin=origin, compilation=compilation, written_at=written_at,
+                                 video_id=video_id))
+
+
+def remove_clip(entry, video_id, user):
+    """Stage: the Clip doesn't show this gag and is never added to it again. False when the gag
+    doesn't list it; LoreError for another kind, whose clips are its proof."""
+    if entry.kind != GAG:
+        raise LoreError('Only a gag collects clips, so only from a gag can one be removed.')
+    clip = _listed(entry, video_id)
+    if clip is None:
+        return False
+    entry.clips.remove(clip)
+    entry.removed_clips.append(RemovedLoreClip(video_id=video_id, removed_at=utcnow(), removed_by_id=user.id))
+    return True
+
+
+def mark_seen(entry, video_ids=None):
+    """Stage: an admin has looked at these Clips of the entry (None: at all of them)."""
+    for clip in entry.clips:
+        if video_ids is None or clip.video_id in video_ids:
+            clip.unseen = False
+
+
+def forget_clip(video_id):
+    """Stage: a deleted Clip's citations go with their quotes. Its entries stay, and so do a
+    human's words about it, without the link, and that an admin removed it from a gag."""
+    LoreClip.query.filter_by(video_id=video_id).delete()
+    LoreWords.query.filter_by(video_id=video_id).update({'video_id': None})
+
+
 # ---- reading ----
 
 def get_entry(entry_id):
     return db.session.get(LoreEntry, entry_id)
 
 
-def all_entries():
-    """Every entry, by kind and name, in the order readers get them."""
-    entries = LoreEntry.query.options(selectinload(LoreEntry.persons)).all()
+def _in_order(entries):
     return sorted(entries, key=lambda e: (KINDS.index(e.kind), e.name.casefold(), e.id))
 
 
-def entry_json(entry):
-    """An entry as the library API gives it."""
-    return {
-        'id': entry.id, 'kind': entry.kind, 'name': entry.name, 'explanation': entry.explanation,
-        'spellings': entry.spellings, 'misheard': entry.misheard,
-        'persons': [{'id': p.id, 'name': p.name} for p in _by_name(entry.persons)],
-        'clips': [], 'words': [],
-        'began': entry.began,
-        'last_change': {'at': iso(entry.changed_at),
-                        'by': entry.changed_by.mention_json() if entry.changed_by else None},
-    }
+def all_entries():
+    """Every entry, by kind and name, in the order readers get them."""
+    return _in_order(LoreEntry.query.options(
+        *(selectinload(part) for part in (LoreEntry.persons, LoreEntry.clips, LoreEntry.words,
+                                          LoreEntry.removed_clips, LoreEntry.changed_by))).all())
+
+
+def _clip_json(clip, citations, video):
+    return {'video_id': clip.video_id, **_title(video),
+            'recorded_at': iso(video.recorded_at) if video else None,
+            'uploaded_at': iso(video.created_at) if video else None,
+            'added_at': iso(clip.added_at),
+            'citations': citations}
+
+
+def _title(video):
+    return {'title': video.info.title if video and video.info else None}
+
+
+def entries_json(entries, admin=False):
+    """The entries as the library API gives them. `admin` adds what only an admin sees: `new` on
+    each clip, and `removed_clips`."""
+    ids = {c.video_id for e in entries for c in [*e.clips, *(e.removed_clips if admin else [])]}
+    videos = {v.video_id: v for v in Video.query.filter(Video.video_id.in_(ids)).options(joinedload(Video.info))}
+
+    def when(pair):
+        video = videos.get(pair[0].video_id)
+        return (video.recorded_at or video.created_at or datetime.min, video.id) if video else (datetime.min, 0)
+
+    out = []
+    for e in entries:
+        clips = []
+        for clip, citations in sorted(listed_clips(e), key=when):
+            clips.append(_clip_json(clip, citations, videos.get(clip.video_id)))
+            if admin:
+                clips[-1]['new'] = clip.unseen
+        entry = {
+            'id': e.id, 'kind': e.kind, 'name': e.name, 'explanation': e.explanation,
+            'spellings': e.spellings, 'misheard': e.misheard,
+            'persons': [{'id': p.id, 'name': p.name} for p in _by_name(e.persons)],
+            'clips': clips,
+            'words': [{'text': w.text, 'origin': w.origin, 'compilation': w.compilation,
+                       'written_at': iso(w.written_at), 'video_id': w.video_id} for w in e.words],
+            'began': e.began,
+            'last_change': {'at': iso(e.changed_at), 'by': e.changed_by.mention_json() if e.changed_by else None},
+        }
+        if admin:
+            entry['removed_clips'] = [
+                {'video_id': r.video_id, **_title(videos.get(r.video_id)), 'removed_at': iso(r.removed_at),
+                 'removed_by': r.removed_by.mention_json() if r.removed_by else None} for r in e.removed_clips]
+        out.append(entry)
+    return out
+
+
+def context_section(video):
+    """Clip Context `lore`: the entries that list the Clip, without their explanations. `times`
+    are the seconds of its quotes; empty when only the title shows the entry."""
+    entries = LoreEntry.query.join(LoreClip).filter(LoreClip.video_id == video.video_id).all()
+    out = []
+    for e in _in_order(entries):
+        for clip, citations in listed_clips(e):
+            if clip.video_id == video.video_id:
+                out.append({'id': e.id, 'kind': e.kind, 'name': e.name,
+                            'times': sorted({c['time'] for c in citations if c['time'] is not None})})
+    return out
 
 
 def _by_name(persons):
@@ -185,7 +304,8 @@ def get_group_lore(entries=None):
     return {'note': note, 'terms': terms, 'hash': hashlib.sha256(payload.encode('utf-8')).hexdigest()}
 
 
-def library_json():
-    """Group Lore as the library API gives it: {note, terms, hash, entries}."""
+def lore_json(admin=False):
+    """Group Lore as the library API gives it: {note, terms, hash, entries}; `admin` as in
+    `entries_json`."""
     entries = all_entries()
-    return {**get_group_lore(entries), 'entries': [entry_json(e) for e in entries]}
+    return {**get_group_lore(entries), 'entries': entries_json(entries, admin)}

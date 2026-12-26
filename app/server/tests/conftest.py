@@ -375,3 +375,29 @@ def add_lore(admin_client):
         assert resp.status_code == 201, resp.get_data(as_text=True)
         return resp.get_json()
     return add
+
+
+@pytest.fixture
+def cite(app):
+    """cite(entry, video_id, quote, time=None, source="speech", later=False): the entry lists the
+    Clip, as if accepted with it, or (`later`) added by the lore agent afterwards."""
+    def _cite(entry, video_id, quote="a quote", time=None, source="speech", later=False):
+        from fireshare import db
+        from fireshare.group_lore import service
+        with app.app_context():
+            service.add_clip(service.get_entry(entry["id"]), video_id,
+                             [{"quote": quote, "source": source, "time": time}], later=later)
+            db.session.commit()
+    return _cite
+
+
+@pytest.fixture
+def cite_words(app):
+    """cite_words(entry, text, **fields): the entry rests on a human's words."""
+    def _cite(entry, text, **fields):
+        from fireshare import db
+        from fireshare.group_lore import service
+        with app.app_context():
+            service.add_words(service.get_entry(entry["id"]), text, **fields)
+            db.session.commit()
+    return _cite
