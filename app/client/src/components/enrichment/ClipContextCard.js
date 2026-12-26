@@ -13,6 +13,7 @@ import ClipContextDetails from './ClipContextDetails'
 import { hasEnrichment, reviewSummary, stepStatus } from './clipContextFormat'
 import { useSpeakerEditing } from './useSpeakerEditing'
 import TranscriptEditor from './TranscriptEditor'
+import ClipLore, { useClipLoreTab } from '../prototype-lore/ClipLore'
 
 // Collapsible Clip Context card below the player. Always starts collapsed; renders nothing
 // when the context cannot be read or the Clip has no Enrichment.
@@ -68,6 +69,7 @@ const EditorEntry = ({ ctx, onOpen }) => {
 // the anonymous-Speakers flag.
 const LoadedCard = ({ ctx, videoId, playerRef, playhead, trim, open, setOpen, tab, setTab, marked, setMarked, reload }) => {
   const editing = useSpeakerEditing(videoId, ctx.transcript?.speakers)
+  const loreTab = useClipLoreTab(videoId)
   const [editorOpen, setEditorOpen] = React.useState(false)
   const openEditor = () => {
     const player = playerRef && playerRef.current
@@ -125,10 +127,12 @@ const LoadedCard = ({ ctx, videoId, playerRef, playhead, trim, open, setOpen, ta
               <Tab value="transcript" label="Transcript" />
               <Tab value="summaries" label="Summaries" />
               <Tab value="details" label="Details" />
+              {loreTab > 0 && <Tab value="lore" label={`Lore (${loreTab})`} />}
             </Tabs>
             <Box sx={{ pt: 1.5 }}>
               {tab === 'transcript' &&
                 (editing.canReview ? <EditorEntry ctx={ctx} onOpen={openEditor} /> : <ClipContextTranscript ctx={ctx} editing={editing} />)}
+              {tab === 'lore' && <ClipLore place="tab" videoId={videoId} playerRef={playerRef} trim={trim} />}
               {tab === 'summaries' && <ClipContextSummaries ctx={ctx} />}
               {tab === 'details' && <ClipContextDetails ctx={ctx} editing={editing} videoId={videoId} onChanged={reload} />}
             </Box>

@@ -56,6 +56,8 @@ import VersionBox from './VersionBox'
 import ReleaseNotesDialog from '../modal/ReleaseNotesDialog'
 import { REVIEW_PERMISSIONS } from '../review/reviewQueue'
 
+import { LoreCount } from '../prototype-lore/GroupLorePrototype'
+
 const drawerWidth = 240
 const minimizedDrawerWidth = 57
 const CARD_SIZE = 300
@@ -518,9 +520,10 @@ function MainNavbar({
                 >
                   <ListItemIcon sx={{ minWidth: open ? 34 : 0, '& svg': { fontSize: 21 } }}>
                     {p.icon}
+                    {p.href === '/settings' && !open && <LoreCount nav dot />}
                   </ListItemIcon>
                   <ListItemText
-                    primary={p.title}
+                    primary={p.href === '/settings' ? <span>{p.title} <LoreCount nav /></span> : p.title}
                     primaryTypographyProps={{
                       fontSize: 15,
                       fontWeight: 600,

@@ -15,6 +15,7 @@ import VideoJSPlayer from '../components/player/VideoJSPlayer'
 import UploaderMention from '../components/user/UploaderMention'
 import ClipEnrichment from '../components/enrichment/ClipEnrichment'
 import ClipContextCard from '../components/enrichment/ClipContextCard'
+import ClipLore from '../components/prototype-lore/ClipLore'
 import { createPlayhead, trimFromInfo } from '../components/enrichment/clipSeek'
 
 const URL = getUrl()
@@ -482,8 +483,10 @@ const Watch = ({ authenticated }) => {
             </Typography>
           )}
 
+          {authenticated && <ClipLore place="row" videoId={id} playerRef={videoPlayerRef} trim={trim} />}
           {authenticated && <ClipEnrichment videoId={id} />}
           {authenticated && <ClipContextCard videoId={id} playerRef={videoPlayerRef} playhead={playhead} trim={trim} />}
+          {authenticated && <ClipLore place="card" videoId={id} playerRef={videoPlayerRef} trim={trim} />}
 
           <Divider sx={{ borderColor: '#FFFFFF14' }} />
 

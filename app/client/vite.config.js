@@ -1,8 +1,10 @@
 import { defineConfig, transformWithEsbuild } from 'vite'
 import react from '@vitejs/plugin-react'
+import loreMock from './proto-lore-mock'
 
 export default defineConfig({
   plugins: [
+    loreMock(),
     {
       name: 'treat-js-files-as-jsx',
       async transform(code, id) {
@@ -16,8 +18,11 @@ export default defineConfig({
     outDir: 'build',
   },
   server: {
-    host: '0.0.0.0',
-    port: 3000,
+    host: '127.0.0.1',
+    port: 3180,
+    strictPort: true,
+    // node_modules is a link to the main checkout's here
+    fs: { strict: false },
     proxy: {
       '/api': 'http://127.0.0.1:3001',
       '^/w/': 'http://127.0.0.1:3001',

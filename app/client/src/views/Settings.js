@@ -54,7 +54,7 @@ import ChangePassword from '../components/settings/ChangePassword'
 import UserManagement from '../components/settings/UserManagement'
 import PersonSettings from '../components/settings/PersonSettings'
 import ApiTokens from '../components/settings/ApiTokens'
-import GroupLore from '../components/settings/GroupLore'
+import GroupLore, { LoreCount } from '../components/prototype-lore/GroupLorePrototype'
 import EnrichmentSettings from '../components/settings/EnrichmentSettings'
 import { FORK_TABS_WITHOUT_SAVE } from '../components/settings/forkTabs'
 import SidebarPagesEditor from '../components/settings/SidebarPagesEditor'
@@ -142,7 +142,7 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
 
   // Keyed rather than indexed: an index would point at a different pane
   // depending on which tabs this account is allowed to see.
-  const [activeTab, setActiveTab] = React.useState(() => (isAdmin ? 'general' : 'security'))
+  const [activeTab, setActiveTab] = React.useState(() => new URLSearchParams(window.location.search).get('tab') || (isAdmin ? 'general' : 'security'))
 
   // If the visible set changes under us (permissions refreshed), fall back to a
   // tab that still exists instead of rendering an empty panel.
@@ -674,7 +674,7 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
             }}
           >
             {visibleTabs.map((t) => (
-              <Tab key={t.key} value={t.key} label={t.label} />
+              <Tab key={t.key} value={t.key} label={t.key === 'lore' ? <span>{t.label} <LoreCount /></span> : t.label} />
             ))}
           </Tabs>
         )}
