@@ -15,7 +15,7 @@ The account a clip was uploaded through. Often a shared account, so it says noth
 _Avoid_: Owner, author
 
 **API token**:
-A secret that lets a tool such as SteamReplay act as one account: upload clips, and read their Clip Context and review clips, within that account's rights.
+A secret that lets a tool such as SteamReplay act as one account: upload clips, read their Clip Context and review them, and for an admin's account send and judge Lore Suggestions, always within that account's rights.
 _Avoid_: Upload token
 
 **Library token**:
