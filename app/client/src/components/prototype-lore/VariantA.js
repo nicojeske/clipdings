@@ -8,7 +8,7 @@ import { clipCount, day, deleteEntry, dismissed, freshCount, judge, markSeen, na
 import { acceptLabel, btn, Changes, Citation, ClipVideo, EMPTY, EmptyBox, EntryForm, evidenceLine, faint, Key, KINDS, KindTag, Label, muted, Notes, Spellings, Tag, TypeTag, useAll, useJudge, useKeys, usePlayer, Words } from './parts'
 import { setOpenId } from './PrototypeBar'
 
-const Row = ({ open, onClick, kind, title, sub, right, check }) => (
+export const Row = ({ open, onClick, kind, title, sub, right, check }) => (
   <Box onClick={onClick} ref={(el) => open && el?.scrollIntoView({ block: 'nearest' })}
     sx={{ display: 'flex', alignItems: 'center', gap: 1, px: 1, py: 1, borderRadius: '8px', cursor: 'pointer', bgcolor: open ? '#3399FF26' : 'transparent', '&:hover': { bgcolor: open ? '#3399FF26' : '#FFFFFF0D' } }}>
     {check}
@@ -21,7 +21,7 @@ const Row = ({ open, onClick, kind, title, sub, right, check }) => (
   </Box>
 )
 
-const Panes = ({ list, children }) => (
+export const Panes = ({ list, children }) => (
   <Box sx={{ display: 'flex', flexDirection: { xs: 'column', md: 'row' }, gap: 3, flex: 1, minHeight: 0 }}>
     <Box sx={{ width: { xs: '100%', md: 320 }, maxHeight: { xs: 220, md: 'none' }, flexShrink: 0, overflowY: 'auto', pr: 0.5 }}>{list}</Box>
     <Box sx={{ flex: 1, minWidth: 0, overflowY: { md: 'auto' }, display: 'flex', flexDirection: 'column' }}>{children}</Box>
@@ -38,7 +38,7 @@ const Evidence = ({ citations = [], words, player, onRemove, keys }) => (
   </Box>
 )
 
-const Detail = ({ s, onDone }) => {
+const Detail = ({ s, onDone, context }) => {
   const st = useLore()
   useAll()
   const j = useJudge(s, onDone)
@@ -66,6 +66,7 @@ const Detail = ({ s, onDone }) => {
             )}
             <Label sx={{ mt: 1.5 }}>Why the agent suggests it</Label>
             <Typography sx={{ fontSize: 14, color: muted }}>{s.reason}</Typography>
+            {context && context(s)}
           </Box>
         )}
       </Box>
@@ -81,11 +82,15 @@ const Detail = ({ s, onDone }) => {
   )
 }
 
-const Waiting = () => {
+export const byPerson = (st, list) => {
+  const rank = (s) => { const i = st.persons.indexOf(subject(s).persons[0]); return i < 0 ? 99 : i }
+  return [...list].sort((a, b) => rank(a) - rank(b))
+}
+export const Waiting = ({ grouped, initial, context }) => {
   const st = useLore()
-  const list = waiting(st)
+  const list = grouped ? byPerson(st, waiting(st)) : waiting(st)
   const [kind, setKind] = React.useState(null)
-  const [openId, setOpen] = React.useState(null)
+  const [openId, setOpen] = React.useState(initial || null)
   const [marked, setMarked] = React.useState([])
   const [gone, setGone] = React.useState(null)
   const shown = list.filter((s) => !kind || subject(s).kind === kind)
@@ -116,14 +121,17 @@ const Waiting = () => {
               <Button size="small" color="inherit" onClick={() => all('never')} sx={{ ml: 0 }}>Never</Button>
             </Box>
           )}
-          {shown.map((x) => (
-            <Row key={x.id} open={x === s} onClick={() => setOpen(x.id)} kind={subject(x).kind} title={nameOf(x)}
-              sub={[subject(x).persons.join(', '), evidenceLine(st, x.body, x.words)].filter(Boolean).join(' · ')}
+          {shown.map((x, i) => (
+            <React.Fragment key={x.id}>
+            {grouped && subject(x).persons[0] !== (shown[i - 1] && subject(shown[i - 1]).persons[0]) | (grouped && i === 0) ? <Label sx={{ px: 1, mt: i ? 1.5 : 0, mb: 0 }}>{subject(x).persons[0] || 'The whole group'}</Label> : null}
+            <Row open={x === s} onClick={() => setOpen(x.id)} kind={subject(x).kind} title={nameOf(x)}
+              sub={[grouped ? null : subject(x).persons.join(', '), evidenceLine(st, x.body, x.words)].filter(Boolean).join(' · ')}
               right={(x.type !== 'new' || x.returned) && <TypeTag s={x} />}
               check={<Checkbox size="small" checked={live.includes(x.id)} onClick={(e) => e.stopPropagation()} onChange={() => setMarked(live.includes(x.id) ? live.filter((i) => i !== x.id) : [...live, x.id])} sx={checkboxSx} />} />
+            </React.Fragment>
           ))}
         </>
-      }>{s && <Detail key={s.id} s={s} onDone={done} />}</Panes>
+      }>{s && <Detail key={s.id} s={s} onDone={done} context={context} />}</Panes>
     </>
   )
 }
@@ -176,7 +184,7 @@ const Entries = () => {
   )
 }
 
-const Dismissed = () => {
+export const Dismissed = () => {
   const st = useLore()
   const list = dismissed(st)
   if (!list.length) return <EmptyBox>Nothing dismissed.</EmptyBox>

@@ -239,6 +239,7 @@ export const Notes = ({ s, j }) => {
   const other = s.overlap && subject({ type: 'new', body: null, ...findS(s.overlap.id) })
   return (
     <>
+      {s.type !== 'remove' && (j?.draft || subject(s)).kind === 'fact' && <Typography sx={{ fontSize: 13, color: '#FFB74D', mb: 1 }}>Once accepted, a fact reaches Gemini, and so perhaps the summaries every friend can read.</Typography>}
       {j?.notice && <Alert severity="info" sx={{ mb: 1.5 }}>{j.notice}</Alert>}
       {s.returned && <Typography sx={{ fontSize: 13, color: '#CE93D8', mb: 1 }}>Dismissed as "not yet" on {day(s.returned.dismissed)}. It is back because of the clips marked new.</Typography>}
       {e && <Typography sx={{ fontSize: 13, color: '#FF99A2', mb: 1 }}>Says the same as "{e.name}", which stays.</Typography>}

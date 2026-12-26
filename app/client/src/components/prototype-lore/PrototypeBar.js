@@ -6,7 +6,7 @@ import ChevronRightIcon from '@mui/icons-material/ChevronRight'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { loadScenario, meanwhile, param, useLore, waiting } from './store'
 
-export const VARIANTS = { A: 'Inbox', B: 'One at a time', C: 'Lore as a document' }
+export const VARIANTS = { A: 'Inbox', B: 'One at a time', C: 'Lore as a document', D: 'Inbox + Person pages' }
 let openId = null
 export const setOpenId = (id) => (openId = id)
 
@@ -26,14 +26,14 @@ export const useParamState = (key, fallback) => {
 
 export default function PrototypeBar() {
   const st = useLore()
-  const [variant, setVariant] = useParamState('variant', 'A')
+  const [variant, setVariant] = useParamState('variant', 'D')
   const [scenario, setScenario] = useParamState('scenario', 'first')
-  const [count, setCount] = useParamState('count', 'tab')
+  const [count, setCount] = useParamState('count', 'nav')
   const keys = Object.keys(VARIANTS)
   const step = (d) => setVariant(keys[(keys.indexOf(variant) + d + keys.length) % keys.length])
   const ref = React.useRef(step)
   ref.current = step
-  React.useEffect(() => { ['variant', 'scenario', 'count'].forEach((k) => sessionStorage.setItem(`lore-${k}`, param(k, { variant: 'A', scenario: 'first', count: 'tab' }[k]))) }, [])
+  React.useEffect(() => { ['variant', 'scenario', 'count'].forEach((k) => sessionStorage.setItem(`lore-${k}`, param(k, { variant: 'D', scenario: 'first', count: 'nav' }[k]))) }, [])
   React.useEffect(() => { loadScenario(scenario) }, [scenario])
   React.useEffect(() => {
     const fn = (e) => {

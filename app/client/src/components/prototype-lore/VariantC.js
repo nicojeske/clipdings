@@ -11,7 +11,7 @@ import { clipCount, day, deleteEntry, dismissed, freshCount, judge, markSeen, na
 import { acceptLabel, btn, Citation, ClipVideo, conflicted, Changes, EMPTY, EntryForm, evidenceLine, faint, KINDS, Label, muted, Notes, show, Spellings, Tag, TypeTag, TYPES, useAll, useJudge, usePlayer, Words } from './parts'
 import { setOpenId } from './PrototypeBar'
 
-const PlayerCtx = React.createContext(null)
+export const PlayerCtx = React.createContext(null)
 
 const Proof = ({ citations = [], words, open, onRemove }) => {
   const player = React.useContext(PlayerCtx)
@@ -30,7 +30,7 @@ const ProofLink = ({ st, body, words, open, setOpen, fresh }) => (
   </Box>
 )
 
-const Entry = ({ e, change }) => {
+export const Entry = ({ e, change, onReview, flash }) => {
   const st = useLore()
   const wanted = new URLSearchParams(window.location.search).get('entry') === e.id
   const [open, setOpen] = React.useState(wanted)
@@ -48,7 +48,7 @@ const Entry = ({ e, change }) => {
       </Box>
     )
   return (
-    <Box ref={(el) => wanted && el?.scrollIntoView({ block: 'center' })} sx={{ py: 1, '&:hover .tools': { opacity: 1 } }}>
+    <Box ref={(el) => wanted && el?.scrollIntoView({ block: 'center' })} id={`doc-${e.id}`} sx={{ py: 1, px: flash ? 1 : 0, borderRadius: '8px', bgcolor: flash ? '#3399FF1F' : 'transparent', '&:hover .tools': { opacity: 1 } }}>
       <Box sx={{ display: 'flex', gap: 1, alignItems: 'baseline' }}>
         <Typography sx={{ fontSize: 15, flex: 1, lineHeight: 1.55, color: '#FFFFFFD9' }}>
           <b style={{ color: 'white' }}>{e.name}.</b> {e.explanation}{' '}
@@ -60,12 +60,12 @@ const Entry = ({ e, change }) => {
       </Box>
       <Collapse in={open} unmountOnExit><Box sx={{ mt: 1 }}><Spellings body={e} /></Box></Collapse>
       <Proof citations={e.citations} words={e.words} open={open} onRemove={(c) => removeCitation(e.id, c)} />
-      {change && <Proposal s={change} />}
+      {change && <Proposal s={change} onReview={onReview} />}
     </Box>
   )
 }
 
-const Proposal = ({ s }) => {
+export const Proposal = ({ s, onReview }) => {
   const st = useLore()
   useAll()
   const [open, setOpen] = React.useState(false)
@@ -76,7 +76,7 @@ const Proposal = ({ s }) => {
   const clash = s.type === 'change' && conflicted(s).length > 0
   const tool = (title, Icon, fn, c, off) => <Tooltip title={title}><span><IconButton size="small" aria-label={title} disabled={off} onClick={fn} sx={{ color: c, bgcolor: '#FFFFFF0D' }}><Icon sx={{ fontSize: 18 }} /></IconButton></span></Tooltip>
   return (
-    <Box onMouseEnter={() => setOpenId(s.id)} sx={{ my: 1, px: 1.5, py: 1.25, bgcolor: `${color}14`, border: `1px dashed ${color}80`, borderRadius: '10px' }}>
+    <Box onMouseEnter={() => setOpenId(s.id)} id={`doc-${s.id}`} sx={{ my: 1, px: 1.5, py: 1.25, bgcolor: `${color}14`, border: `1px dashed ${color}80`, borderRadius: '10px' }}>
       <Notes s={s} j={j} />
       <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'flex-start' }}>
         <Box sx={{ flex: 1, minWidth: 0 }}>
@@ -96,6 +96,7 @@ const Proposal = ({ s }) => {
             <Typography sx={{ fontSize: 14, color: muted }}>{s.reason}</Typography>
           </Collapse>
           <Proof citations={s.body.citations} words={s.words} open={open || Boolean(j.draft)} />
+          {onReview && <Box component="span" onClick={() => onReview(s.id)} sx={{ fontSize: 13, color: '#66B2FF', cursor: 'pointer', display: 'block', mt: 0.5 }}>Review with clips</Box>}
           {j.blocked && <Typography sx={{ fontSize: 13, color: '#FFDC48', mt: 0.5 }}>{j.blocked}</Typography>}
         </Box>
         <Box sx={{ display: 'flex', gap: 0.5, flexShrink: 0 }}>
@@ -109,7 +110,7 @@ const Proposal = ({ s }) => {
   )
 }
 
-const GoneCtx = React.createContext(() => {})
+export const GoneCtx = React.createContext(() => {})
 export default function VariantC() {
   const st = useLore()
   const player = usePlayer()

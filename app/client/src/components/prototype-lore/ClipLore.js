@@ -14,7 +14,7 @@ const useClipEntries = (videoId) => {
 }
 export const useClipLoreTab = (videoId) => {
   const n = useClipEntries(videoId).length
-  return param('variant', 'A') === 'C' ? n : 0
+  return param('variant', 'D') === 'C' ? n : 0
 }
 
 const Item = ({ e, cites, seek }) => (
@@ -39,7 +39,7 @@ export default function ClipLore({ place, videoId, playerRef, trim }) {
   const items = useClipEntries(videoId)
   const [at, setAt] = React.useState(null) // {el, id}
   const seek = (t) => seekPlayer(playerRef, trim, t)
-  const wanted = { A: 'row', B: 'card', C: 'tab' }[param('variant', 'A')]
+  const wanted = { A: 'row', B: 'card', C: 'tab', D: 'row' }[param('variant', 'D')]
   if (place !== wanted || !items.length) return null
   if (place === 'row') {
     const open = items.find((x) => x.e.id === at?.id)
