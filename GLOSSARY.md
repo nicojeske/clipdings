@@ -39,13 +39,17 @@ What the friend group knows about itself and an outsider would miss: who's who, 
 _Avoid_: Context (overloaded), prompt, note (only a form that readers get it in)
 
 **Lore Entry**:
-One piece of Group Lore: a name as its heading, an explanation, the spellings of what is really said, the spellings it is often misheard as, the Persons it is about, and the moments in clips it comes from. Of one of four kinds:
+One piece of Group Lore: a name as its heading, an explanation, the spellings of what is really said, the spellings it is often misheard as, the Persons it is about, and what it rests on: moments in clips, or a human's own words. Of one of four kinds:
 - **Person**: who someone is, by name or nickname, whether or not the library knows them as a Person. Pets count too.
 - **Fact**: something lasting that is true of someone.
 - **Gag**: something the group keeps joking about or repeating as a saying. A fact the group makes a joke of is a gag.
 - **Word**: a word of the group's own, with its meaning or only its spelling.
 
 _Avoid_: Lore item, note, profile (a Person's entries shown together, not a thing of its own)
+
+**Lore Suggestion**:
+A proposal by an agent to add, change or remove one Lore Entry, with its reason and what it rests on. It waits until an admin accepts it, with or without edits, or dismisses it: as "not yet", so that later evidence may bring it back, or as "never". The same find in other words is the same suggestion.
+_Avoid_: Candidate, draft entry, recommendation, proposal
 
 **Lore Terms**:
 The spellings of all Lore Entries, written the way the group spells them, so that speech recognition and written text get them right. An entry's name and its misheard spellings are not among them.
