@@ -52,7 +52,7 @@ A proposal by an agent to add, change or remove one Lore Entry, with its reason 
 _Avoid_: Candidate, draft entry, recommendation, proposal
 
 **Lore Terms**:
-The spellings of all Lore Entries, written the way the group spells them, so that speech recognition and written text get them right. An entry's name and its misheard spellings are not among them.
+The spellings of all persons, facts and words in Group Lore, written the way the group spells them: what speech recognition is told to expect. A gag's spellings are not among them, so that a gag can't make itself heard and so prove itself; nor are an entry's name and its misheard spellings.
 _Avoid_: Keyterms (the provider's word), vocabulary
 
 ### Clip context
