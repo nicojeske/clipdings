@@ -12,7 +12,7 @@ from .. import db
 from ..clock import iso, utcnow
 from ..models import Video
 from ..persons import Person
-from .models import GAG, HAND, KINDS, SUMMARY, TITLE, WORD, LoreClip, LoreEntry, LoreWords, RemovedLoreClip
+from .models import GAG, HAND, KINDS, SUMMARY, TITLE, WORD, LoreClip, LoreEntry, LoreWords, RemovedLoreClip, new_id
 
 MAX_NAME = 200
 EMPTY = {'kind': None, 'name': '', 'explanation': '', 'spellings': [], 'misheard': [], 'person_ids': []}
@@ -74,16 +74,17 @@ def parts_of(entry):
 # ---- writing ----
 
 def _write(entry, parts, user):
+    by_id = user.id  # read before the entry is half written: reading may flush
     for key in ('kind', 'name', 'explanation', 'spellings', 'misheard'):
         setattr(entry, key, parts[key])
     entry.persons = [p for p in Person.query.all() if p.id in parts['person_ids']]
-    entry.changed_at, entry.changed_by_id = utcnow(), user.id
+    entry.changed_at, entry.changed_by_id = utcnow(), by_id
 
 
-def add_entry(raw, user, began=HAND):
+def add_entry(raw, user, began=HAND, entry_id=None):
     """Stage a new entry with the parts in `raw`; LoreError when its form is wrong."""
     parts = parse_parts(raw)
-    entry = LoreEntry(began=began)
+    entry = LoreEntry(id=entry_id or new_id(), began=began)
     _write(entry, parts, user)
     db.session.add(entry)
     db.session.flush()

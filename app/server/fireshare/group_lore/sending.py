@@ -10,8 +10,8 @@ from .. import db
 from ..clock import as_utc, utcnow
 from . import service, suggestions
 from .evidence import Library, nights_of
-from .models import (GAG, NEW, ORIGINS, SOURCES, SPEECH, SUMMARY, LoreRun, LoreSuggestion, LoreSuggestionClip,
-                     LoreSuggestionWords)
+from .models import (ACCEPTED, GAG, HAND, NEVER, NEW, ORIGINS, REMOVAL, SOURCES, SPEECH, SUMMARY, LoreEntry, LoreRun,
+                     LoreSuggestion, LoreSuggestionClip, LoreSuggestionWords)
 from .suggestions import Refused
 
 GAG_NIGHTS = 3
@@ -127,23 +127,36 @@ def _moment(value):
 class Send:
     """The items of one run, checked and staged in the order they came."""
 
-    def __init__(self):
+    def __init__(self, items):
         self.library = Library()
+        # Only this send changes them from here on, and it changes these very objects.
+        self.entries = [(e, 'entry') for e in service.all_entries()] \
+            + [(e, NEVER) for e in service.all_entries(deleted=HAND)]
+        self.suggestions = [s for s in suggestions.all_suggestions() if s.state != ACCEPTED]
+        self.refs = {i['ref']: None for i in items if isinstance(i.get('ref'), str)}  # -> the suggestion it became
+        self.sent = set()  # ids of the suggestions that are new in this send
+        self.named_ahead = {}  # {ref: {id of an earlier item that names it: why they differ}}
 
     def take(self, item):
         """The answer to one item: {ok: True, type, suggestion_id, dropped, ...}, or why it is refused."""
+        ref = {'ref': item['ref']} if 'ref' in item else {}
+        return {**self._take({k: v for k, v in item.items() if k != 'ref'}, item.get('ref')), **ref}
+
+    def _take(self, item, ref):
         try:
+            if ref is not None and (not isinstance(ref, str) or self.refs.get(ref)):
+                raise _form('ref must be a text that no other item of the send has.')
             handler = {NEW: self._new}.get(item.get('type'))
             if handler is None:
                 raise _form('type must be one of new.')
-            return {'ok': True, 'type': item['type'], **handler(item)}
+            return {'ok': True, 'type': item['type'], **handler(item, ref)}
         except service.LoreError as e:
             return _form(str(e)).json()
         except Refused as e:
             return e.json()
 
-    def _new(self, item):
-        _only(item, ('type', 'parts', 'reason', 'clips', 'words'), 'a new suggestion')
+    def _new(self, item, ref):
+        _only(item, ('type', 'parts', 'reason', 'clips', 'words', 'differs_from'), 'a new suggestion')
         if not isinstance(item.get('parts'), dict):
             raise _form('parts must be an object.')
         parts = service.parse_parts(item['parts'])
@@ -152,11 +165,82 @@ class Send:
         evidence.must_hold()
         if parts['kind'] == GAG:
             evidence.must_show_nights(set(evidence.clips), evidence.words)
-        suggestion = LoreSuggestion(type=NEW, parts=parts, old={}, reason=reason, differs={}, sent_at=utcnow())
+        differs, ahead = self._differs(item, ref)
+        self._must_differ(parts['spellings'], set(evidence.clips), differs, evidence)
+        suggestion = LoreSuggestion(type=NEW, parts=parts, old={}, reason=reason, differs=differs, sent_at=utcnow())
+        return self._add(suggestion, evidence, ref, ahead)
+
+    def _add(self, suggestion, evidence, ref, ahead):
         db.session.add(suggestion)
         self._cite(suggestion, evidence)
         db.session.flush()
+        self.suggestions.append(suggestion)
+        self.sent.add(suggestion.id)
+        self._taken(suggestion, ref, ahead)
         return {'suggestion_id': suggestion.id, 'dropped': evidence.dropped}
+
+    # ---- overlaps ----
+
+    def _differs(self, item, ref=None):
+        """`differs_from` of an item as ({id: why}, {ref of another item: why})."""
+        raw = item.get('differs_from', {})
+        if not isinstance(raw, dict) or not all(isinstance(why, str) and why.strip() for why in raw.values()):
+            raise _form('differs_from must give, for the id of each entry or suggestion, why it is another one.')
+        differs, ahead = dict(self.named_ahead.get(ref, {})), {}
+        for other, why in raw.items():
+            if other in self.refs:
+                if self.refs[other]:
+                    differs[self.refs[other]] = why.strip()
+                else:
+                    ahead[other] = why.strip()
+            elif service.get_entry(other, deleted=True) or suggestions.get(other):
+                differs[other] = why.strip()
+            else:
+                raise _form(f'differs_from names {other}, which is no entry, suggestion or ref of this send.')
+        return differs, ahead
+
+    def _taken(self, suggestion, ref, ahead):
+        """Let the items to come name this one, and be named by it."""
+        if ref is not None:
+            self.refs[ref] = suggestion.id
+        for other, why in ahead.items():
+            self.named_ahead.setdefault(other, {})[suggestion.id] = why
+
+    def _must_differ(self, spellings, video_ids, named, evidence, own=None):
+        """Refuse an item that shares a spelling, or half of its clips, with an entry or suggestion
+        it neither names nor belongs to. `own`: the suggestion it extends."""
+        ours = {s.casefold(): s for s in spellings}
+        overlaps = []
+        for other, state in [*self.entries, *((s, s.state) for s in self.suggestions if s.type != REMOVAL)]:
+            is_entry = isinstance(other, LoreEntry)
+            if self._is_named(other, is_entry, named, own):
+                continue
+            shared = [ours[s.casefold()] for s in _spellings_of(other, is_entry) if s.casefold() in ours]
+            clips = video_ids & {c.video_id for c in ([c for c, _ in service.listed_clips(other)] if is_entry
+                                                      else other.clips)}
+            if shared or (clips and 2 * len(clips) >= len(video_ids)):
+                overlaps.append(self._overlap(other, is_entry, state, shared, clips))
+        if overlaps:
+            names = ', '.join(f"{o['name']} ({o['id'] or o['ref']})" for o in overlaps)
+            raise Refused('overlap', f'It shares a spelling or half of its clips with {names}. Is it the same? Then '
+                                     'extend or change that one. If not, say in differs_from why.',
+                          overlaps=overlaps, dropped=evidence.dropped)
+
+    def _is_named(self, other, is_entry, named, own):
+        if is_entry:
+            # A suggestion named earlier may have become this entry since.
+            return other.id in named or any(s and s.type == NEW and s.entry_id == other.id
+                                            for s in map(suggestions.get, named))
+        if other.id in named or other is own:
+            return True
+        return own is not None and own.id in other.differs
+
+    def _overlap(self, other, is_entry, state, spellings, clips):
+        found = {'of': 'entry' if is_entry else 'suggestion', 'id': other.id, **suggestions.kind_and_name(other),
+                 'state': state, 'spellings': spellings, 'clips': sorted(clips)}
+        if other.id in self.sent:  # its id means nothing yet in a trial
+            found.update(id=None, ref=next((r for r, i in self.refs.items() if i == other.id), None))
+        return found
 
     def _cite(self, suggestion, evidence):
         for video_id, citations in evidence.clips.items():
@@ -165,25 +249,43 @@ class Send:
             suggestion.words.append(LoreSuggestionWords(**words))
 
 
+def _spellings_of(other, is_entry):
+    """The spellings of an entry or a new suggestion, or those a change adds."""
+    if is_entry:
+        return other.spellings
+    before = {s.casefold() for s in other.old.get('spellings', ())}
+    return [s for s in other.parts.get('spellings', ()) if s.casefold() not in before]
+
+
 def _in_order(citations):
     """Speech by time, then titles, then summaries."""
     return sorted(citations, key=lambda c: ((SPEECH, 'title', SUMMARY).index(c['source']), c['time'] or 0))
 
 
-def run(raw, trial):
-    """Check and stage the items of a send -> {run, trial, repeated, items: [answer]}. A run that
-    was stored before is only answered again. ValueError for a body that is no send."""
-    items, number = raw.get('items'), raw.get('run')
+def run(raw):
+    """Check and stage the items of a send -> {run, trial, repeated, items: [answer]}. A trial
+    stages nothing, and a run that was stored before is only answered again. `Refused` when that
+    was another send under the same number, ValueError for a body that is no send."""
+    if unknown := sorted(set(raw) - {'items', 'run', 'trial'}):
+        raise ValueError(f"Not a part of a send: {', '.join(unknown)}.")
+    items, number, trial = raw.get('items'), raw.get('run'), raw.get('trial', False)
+    if type(trial) is not bool:
+        raise ValueError('trial must be true or false.')
     if not isinstance(items, list) or not all(isinstance(i, dict) for i in items) or len(items) > MAX_ITEMS:
         raise ValueError(f'items must be a list of at most {MAX_ITEMS} objects.')
     if not trial and not (isinstance(number, str) and 0 < len(number) <= MAX_RUN):
         raise ValueError(f'run must be a text of at most {MAX_RUN} characters that names this send.')
-    send = Send()
+    digest = hashlib.sha256(json.dumps(items, sort_keys=True).encode('utf-8')).hexdigest()
+    before = None if trial else db.session.get(LoreRun, number)
+    if before is not None:
+        if before.digest != digest:
+            raise Refused('run_used', f'Run {number} was sent before with other items.')
+        return {'run': number, 'trial': False, 'repeated': True, 'items': before.answers}
+    send = Send(items)
     answers = [send.take(item) for item in items]
     if trial:
         db.session.rollback()
         answers = [{**a, 'suggestion_id': None} if a['ok'] and a['type'] == NEW else a for a in answers]
     else:
-        digest = hashlib.sha256(json.dumps(items, sort_keys=True).encode('utf-8')).hexdigest()
         db.session.add(LoreRun(id=number, digest=digest, answers=answers))
     return {'run': number, 'trial': trial, 'repeated': False, 'items': answers}

@@ -39,12 +39,13 @@ def register(app, init_schedule=False):
 def on_clip_deleted(video_id):
     from . import compilation, source_note
     from .enrichment import cleanup
-    from .group_lore.service import forget_clip
+    from .group_lore import service as lore, suggestions as lore_suggestions
     try:
         cleanup.delete_for_video(video_id)
         source_note.forget(video_id)
         compilation.forget(video_id)
-        forget_clip(video_id)
+        lore.forget_clip(video_id)
+        lore_suggestions.forget_clip(video_id)
     except Exception as e:
         logger.error(f"Could not clear fork data for video {video_id}: {e}")
 

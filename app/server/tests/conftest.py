@@ -501,7 +501,13 @@ def quoting(video_id, quote, source="speech", **more):
     return {"video_id": video_id, "citations": [{"quote": quote, "source": source, **more}]}
 
 
-def new_lore(kind, name, *clips, words=(), reason="It keeps coming up.", **parts):
+def new_lore(kind, name, *clips, words=(), reason="It keeps coming up.", differs_from=None, **parts):
     """A new Lore Suggestion, as an agent sends it."""
     parts = {"kind": kind, "name": name, "explanation": "What it means.", **parts}
-    return {"type": "new", "parts": parts, "reason": reason, "clips": list(clips), "words": list(words)}
+    return {"type": "new", "parts": parts, "reason": reason, "clips": list(clips), "words": list(words),
+            **({} if differs_from is None else {"differs_from": differs_from})}
+
+
+def verdict(suggestion, verdict, **more):
+    """A judgement of a suggestion as somebody saw it."""
+    return {"id": suggestion["id"], "version": suggestion["version"], "verdict": verdict, **more}

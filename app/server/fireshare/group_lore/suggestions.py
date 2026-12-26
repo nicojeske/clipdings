@@ -5,6 +5,7 @@ All functions need an app context. Writes are staged; the caller holds `lock_wri
 import hashlib
 import json
 
+from sqlalchemy import cast
 from sqlalchemy.orm import joinedload, selectinload
 
 from .. import db
@@ -13,7 +14,8 @@ from ..models import Video
 from ..persons import Person
 from . import service
 from .evidence import night_of
-from .models import ACCEPTED, CHANGE, COVERED, HAND, NEW, REMOVAL, RETURN, WAITING, LoreSuggestion
+from .models import (ACCEPTED, CHANGE, COVERED, HAND, NEW, RETURN, WAITING, LoreRun, LoreSuggestion, LoreSuggestionClip,
+                     LoreSuggestionWords)
 
 
 class Refused(Exception):
@@ -102,6 +104,20 @@ def count_waiting():
     return sum(is_there(s) for s in LoreSuggestion.query.filter_by(state=WAITING))
 
 
+def forget_clip(video_id):
+    """Stage: a deleted Clip's citations go with their quotes, in every state. A human's words
+    about it stay, without the link. A waiting suggestion that rests on nothing else goes too."""
+    cited = [c.suggestion for c in LoreSuggestionClip.query.filter_by(video_id=video_id)]
+    for suggestion in cited:
+        suggestion.clips = [c for c in suggestion.clips if c.video_id != video_id]
+        if suggestion.state == WAITING and not (suggestion.clips or suggestion.words or suggestion.same_as_id):
+            db.session.delete(suggestion)
+    LoreSuggestionWords.query.filter_by(video_id=video_id).update({'video_id': None})
+    for run in LoreRun.query.filter(cast(LoreRun.answers, db.Text).contains(video_id)):
+        run.answers = [{**a, 'dropped': [d for d in a['dropped'] if d['video_id'] != video_id]} if 'dropped' in a else a
+                       for a in run.answers]
+
+
 # ---- reading ----
 
 def _digest(value, length):
@@ -130,6 +146,13 @@ def _mention(user):
     return user.mention_json() if user else None
 
 
+def kind_and_name(thing):
+    """{kind, name} of an entry, or of what a suggestion proposes; None each when its entry is gone."""
+    parts = thing.parts if isinstance(thing, LoreSuggestion) else {'kind': thing.kind, 'name': thing.name}
+    entry = service.get_entry(thing.entry_id, deleted=True) if isinstance(thing, LoreSuggestion) else None
+    return {k: parts.get(k) or (getattr(entry, k) if entry else None) for k in ('kind', 'name')}
+
+
 def _entry_ref(entry_id):
     entry = service.get_entry(entry_id, deleted=True)
     return entry and {'id': entry.id, 'kind': entry.kind, 'name': entry.name, 'deleted': entry.deleted is not None}
@@ -137,13 +160,10 @@ def _entry_ref(entry_id):
 
 def _other(other_id, why):
     """An entry or suggestion the agent says this one is not."""
-    found = _entry_ref(other_id)
-    if found:
-        return {'of': 'entry', 'id': other_id, 'kind': found['kind'], 'name': found['name'], 'why': why}
-    other = get(other_id)
-    entry = _entry_ref(other.entry_id) if other else None
-    return {'of': 'suggestion', 'id': other_id, 'why': why,
-            **{k: (other.parts.get(k) if other else None) or (entry[k] if entry else None) for k in ('kind', 'name')}}
+    entry = service.get_entry(other_id, deleted=True)
+    other = entry or get(other_id)
+    return {'of': 'entry' if entry else 'suggestion', 'id': other_id,
+            **(kind_and_name(other) if other else {'kind': None, 'name': None}), 'why': why}
 
 
 def _clip_json(clip, video):
