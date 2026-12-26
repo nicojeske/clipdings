@@ -8,6 +8,7 @@ Time convention: stored times are naive datetimes and are read as UTC.
 """
 from .. import compilation, source_note
 from ..clock import as_utc, iso
+from ..group_lore import service as group_lore
 from ..models import VideoGameLink, VideoTagLink
 from ..enrichment.context import audio_cues_section, steps_section, transcript_section, visual_section
 from ..persons import Person, recorder_for
@@ -57,5 +58,10 @@ SECTIONS = {
 }
 
 
-def assemble_clip_context(video):
-    return {key: build(video) for key, build in SECTIONS.items()}
+def assemble_clip_context(video, lore=False):
+    """`lore`: with the Lore Entries that list the Clip. Only for admins and the library token;
+    everyone else's Clip Context has no such key."""
+    context = {key: build(video) for key, build in SECTIONS.items()}
+    if lore:
+        context['lore'] = group_lore.context_section(video)
+    return context

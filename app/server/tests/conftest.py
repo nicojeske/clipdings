@@ -365,3 +365,39 @@ def teach(client, video_id, label, person_id):
     Profile learns from it (naming alone writes no voice sample)."""
     assert confirm_speaker(client, video_id, label, person_id).status_code == 200
     assert client.put(f"/api/clips/{video_id}/reviewed").status_code == 200
+
+
+@pytest.fixture
+def add_lore(admin_client):
+    """add_lore(kind, name, **parts) -> the new Lore Entry, written by the admin."""
+    def add(kind, name, **parts):
+        resp = admin_client.post("/api/admin/group-lore/entries", json={"kind": kind, "name": name, **parts})
+        assert resp.status_code == 201, resp.get_data(as_text=True)
+        return resp.get_json()
+    return add
+
+
+@pytest.fixture
+def cite(app):
+    """cite(entry, video_id, quote, time=None, source="speech", later=False): the entry lists the
+    Clip, as if accepted with it, or (`later`) added by the lore agent afterwards."""
+    def _cite(entry, video_id, quote="a quote", time=None, source="speech", later=False):
+        from fireshare import db
+        from fireshare.group_lore import service
+        with app.app_context():
+            service.add_clip(service.get_entry(entry["id"]), video_id,
+                             [{"quote": quote, "source": source, "time": time}], later=later)
+            db.session.commit()
+    return _cite
+
+
+@pytest.fixture
+def cite_words(app):
+    """cite_words(entry, text, **fields): the entry rests on a human's words."""
+    def _cite(entry, text, **fields):
+        from fireshare import db
+        from fireshare.group_lore import service
+        with app.app_context():
+            service.add_words(service.get_entry(entry["id"]), text, **fields)
+            db.session.commit()
+    return _cite

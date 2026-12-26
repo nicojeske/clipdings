@@ -89,9 +89,10 @@ def test_clip_gets_mai_transcript_and_scribe_laughter(app, admin_client, upload_
     assert scribe_client.calls[0]["audio_exists"] and scribe_client.calls[0]["audio_suffix"] == ".flac"
 
 
-def test_fake_receives_lore_person_and_game_keyterms(app, admin_client, upload_clip, enrichment_keys, scribe_client):
-    assert admin_client.put("/api/admin/group-lore", json={"note": "n", "terms": ["Flunkerball", "Kasten"]}
-                            ).status_code == 200
+def test_fake_receives_lore_person_and_game_keyterms(app, admin_client, upload_clip, enrichment_keys, scribe_client,
+                                                     add_lore):
+    add_lore("word", "Drinking", spellings=["Flunkerball", "Kasten"], misheard=["Karsten"])
+    add_lore("gag", "The lamp", explanation="e", spellings=["Lampe"])
     tag = admin_client.post("/api/tags", json={"name": "Ana"}).get_json()["id"]
     assert admin_client.put(f"/api/admin/persons/{tag}", json={"user_id": None}).status_code == 200
     vid = upload_clip("k")

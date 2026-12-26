@@ -372,7 +372,7 @@ other. Send it the same way (`Authorization: Bearer fsk_...`).
 
 | Route | Does |
 | --- | --- |
-| `GET /api/clips/<id>/context` | the clip's Clip Context |
+| `GET /api/clips/<id>/context` | the clip's Clip Context; `lore`, the Lore Entries that list the clip, is only in it when the token's owner is an admin |
 | `GET /api/clips/<id>/speakers` | `{speakers, persons}`: the speakers with Person suggestions, and the Persons to pick from |
 | `PUT /api/clips/<id>/speakers/<label>` | set a speaker's Person: `{"person_id": int \| null}`; the answer's `correction` is the correction it wrote into, or `null`; `previous_saved_by` is who had saved that one last, if not the token's owner, else `null` |
 | `PUT /api/clips/<id>/correction` | save a correction: `{"extends": id \| null, "revision": int \| null, "words": [...], "persons": {...}}`, see below |

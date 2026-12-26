@@ -3,7 +3,7 @@ from datetime import datetime
 from flask import jsonify, request
 
 from ..compilation import compilation_ids
-from ..group_lore import get_group_lore
+from ..group_lore.service import lore_json
 from ..models import Video
 from . import auth, library_api, versioning
 from .context import assemble_clip_context, effective_time
@@ -26,7 +26,7 @@ def clip_context(video_id):
     video = Video.query.filter_by(video_id=video_id).first()
     if video is None:
         return jsonify(error='Clip not found'), 404
-    return jsonify(assemble_clip_context(video))
+    return jsonify(assemble_clip_context(video, lore=True))
 
 
 def _parse_bound(name):
@@ -58,9 +58,11 @@ def clips_context():
         if when is not None and start <= when <= end:
             matched.append((when, video))
     matched.sort(key=lambda pair: (pair[0], pair[1].id))
-    return jsonify([assemble_clip_context(v) for _, v in matched])
+    return jsonify([assemble_clip_context(v, lore=True) for _, v in matched])
 
 
 @library_api.route('/group-lore')
 def group_lore():
-    return jsonify(get_group_lore())
+    """{note, terms, hash, entries}: the note and Lore Terms generated from the Lore Entries, and
+    the entries themselves with their clips and human's words."""
+    return jsonify(lore_json())

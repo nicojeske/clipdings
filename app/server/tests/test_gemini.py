@@ -64,7 +64,7 @@ def test_normalise_drops_score_fields_and_malformed_entries():
 def test_transcript_lines_and_prompt():
     lines = gemini.transcript_lines({"turns": [{"speaker": "speaker_0", "start": 1.26, "end": 2, "text": "Hallo"}]})
     assert lines == ["[1.3s] speaker_0: Hallo"]
-    prompt = gemini.build_prompt("T", None, 12, lines, {"note": "Ana = Anakin", "terms": ["Kasten"]})
+    prompt = gemini.build_prompt("T", None, 12, lines, {"note": "Ana = Anakin, Kasten"})
     assert "Game: unknown" in prompt and "Ana = Anakin" in prompt and "Kasten" in prompt and lines[0] in prompt
     assert "funny_score" not in prompt
 
@@ -76,11 +76,11 @@ def test_transcript_lines_mark_unsure_words_from_the_word_list():
              {"text": "Bongo", "start": 2.3, "end": 2.5, "speaker": "speaker_1", "unsure": True}]
     assert gemini.transcript_lines({"turns": [], "words": words}) == [
         "[1.0s] speaker_0: Du Mongo(?)", "[2.0s] speaker_1: Ja Bongo(?)"]
-    assert "marked (?)" in gemini.build_prompt("T", None, 12, [], {"note": "", "terms": []})
+    assert "marked (?)" in gemini.build_prompt("T", None, 12, [], {"note": ""})
 
 
 def test_prompt_asks_for_german_text_but_english_keys_and_types():
-    prompt = gemini.build_prompt("T", "Game", 12, [], {"note": "", "terms": []})
+    prompt = gemini.build_prompt("T", "Game", 12, [], {"note": ""})
     assert "Write every text value" in prompt and "in German" in prompt
     assert "even when the players speak English" in prompt
     assert '"type": "death|fail|glitch|win|kill|clutch|reaction|other"' in prompt  # enums stay English
@@ -116,26 +116,27 @@ def test_visual_is_empty_before_gemini_ran(admin_client, upload_clip, enrichment
     assert clip_context(admin_client, upload_clip("early"))["visual"] == {}
 
 
-def test_fake_receives_transcript_and_lore(app, admin_client, upload_clip, enrichment_keys, gemini_client):
-    assert admin_client.put("/api/admin/group-lore", json={"note": "Ana ist der Chaot", "terms": ["Kasten"]}
-                            ).status_code == 200
+def test_fake_receives_transcript_and_lore(app, admin_client, upload_clip, enrichment_keys, gemini_client, add_lore):
+    add_lore("fact", "Chaos", explanation="Ana ist der Chaot", spellings=["Kasten"])
     vid = upload_clip("lorey")
     run_enrichment(app)
     mark_reviewed(app, admin_client, vid)
     prompt = gemini_client.calls[0]["prompt"]
     assert gemini_client.calls[0]["proxy_exists"]
-    assert "Title: lorey" in prompt and "Ana ist der Chaot" in prompt and "Kasten" in prompt
+    assert "Title: lorey" in prompt and "Ana ist der Chaot" in prompt
+    assert prompt.count("Kasten") == 1  # the note has every spelling, the terms aren't listed beside it
     assert "[0.1s] speaker_0: hallo" in prompt
     assert clip_context(admin_client, vid)["steps"]["gemini"]["lore_hash"]
 
 
-def test_empty_lore_still_runs_and_editing_lore_is_not_stale(app, admin_client, upload_clip, enrichment_keys, gemini_client):
+def test_empty_lore_still_runs_and_editing_lore_is_not_stale(app, admin_client, upload_clip, enrichment_keys, gemini_client,
+                                                             add_lore):
     vid = upload_clip("nolore")
     run_enrichment(app)
     mark_reviewed(app, admin_client, vid)
     step = clip_context(admin_client, vid)["steps"]["gemini"]
     assert step["status"] == "done" and not step["lore_hash"]
-    admin_client.put("/api/admin/group-lore", json={"note": "new", "terms": []})
+    add_lore("word", "new", spellings=["new"])
     assert clip_context(admin_client, vid)["steps"]["gemini"]["stale"] is False
 
 
