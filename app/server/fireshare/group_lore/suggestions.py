@@ -157,7 +157,7 @@ def version_of(suggestion):
     (`same_judgement`)."""
     seen = [suggestion.state, suggestion.parts, suggestion.old, suggestion.reason, suggestion.differs,
             sorted([c.video_id, c.citations, c.new] for c in suggestion.clips),
-            [[w.text, w.origin, w.compilation, iso(w.written_at), w.video_id, w.new] for w in suggestion.words]]
+            [[w.json(), w.new] for w in suggestion.words]]
     if suggestion.state != ACCEPTED:
         entry = service.get_entry(suggestion.entry_id)
         seen += [service.parts_of(entry) if entry else None, service.get_entry(suggestion.same_as_id) is not None]
@@ -223,8 +223,7 @@ def _suggestion_json(s, videos):
         'reason': s.reason,
         'differs_from': [_other(i, why) for i, why in s.differs.items()],
         'clips': clips, 'nights': len({c['night'] for c in clips} - {None}),
-        'words': [{'text': w.text, 'origin': w.origin, 'compilation': w.compilation, 'written_at': iso(w.written_at),
-                   'video_id': w.video_id, 'new': w.new} for w in s.words],
+        'words': [{**w.json(), 'new': w.new} for w in s.words],
         'sent_at': iso(s.sent_at),
         'came_back': {'dismissed_at': iso(dismissal.at), 'dismissed_by': _mention(dismissal.by)} if dismissal else None,
         'judged': {'at': iso(judged.at), 'by': _mention(judged.by), 'edited': judged.edited} if judged else None,

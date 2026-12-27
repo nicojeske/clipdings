@@ -7,7 +7,7 @@ from .. import db
 from ..clock import iso, utcnow
 from . import service, suggestions
 from .models import (ACCEPT, ACCEPTED, CHANGE, COVERED, GAG, HAND, NEVER, NEW, NOT_YET, REMOVAL, RETURN, STATE_AFTER,
-                     SUGGESTION, TAKE_BACK, WAITING, RemovedLoreClip)
+                     SUGGESTION, TAKE_BACK, UNDONE, WAITING, LoreSuggestion, RemovedLoreClip)
 from .suggestions import Refused, as_set, note
 
 UNDO = 'undo'
@@ -76,7 +76,7 @@ def _judge(suggestion, raw, user):
     if gone and suggestion.state in (WAITING, COVERED):
         raise Refused('gone', gone)
     if verdict == UNDO:
-        return _undo(suggestion, raw['version'])
+        return _undo(suggestion, raw['version'], user)
     _must_be_current(suggestion, raw['version'], verdict)
     if gone and verdict in (ACCEPT, TAKE_BACK):
         raise Refused('gone', gone)
@@ -171,22 +171,32 @@ def _picked(suggestion, entry, parts, choose):
 
 def _hand_over(suggestion, entry, without, user, at):
     """Give the entry what the suggestion rests on, except the Clips struck out: a gag remembers
-    those like Clips an admin removed, unless it lists them anyway."""
+    those like Clips an admin removed, unless it lists them anyway. (A new entry lists some only
+    when it was accepted before, and there the admin's last word counts.)"""
+    if suggestion.type == NEW:
+        entry.clips = [c for c in entry.clips if c.video_id not in without]
     listed = {c.video_id for c in entry.clips}
     removed = {r.video_id for r in entry.removed_clips}
     for clip in suggestion.clips:
         clip.struck, clip.given = clip.video_id in without, []
-        if not clip.struck and clip.video_id not in removed:
-            clip.given = service.add_clip(entry, clip.video_id, clip.citations)
-        elif clip.struck and entry.kind == GAG and clip.video_id not in listed | removed:
+        if clip.struck and entry.kind == GAG and clip.video_id not in listed | removed:
             entry.removed_clips.append(RemovedLoreClip(video_id=clip.video_id, removed_at=at, removed_by_id=user.id))
-    for w in suggestion.words:
-        service.add_words(entry, w.text, w.origin, w.compilation, w.written_at, w.video_id, suggestion.id)
+    _give(suggestion, entry)
+
+
+def _give(suggestion, entry):
+    """Give the entry the quotes and words of an accepted suggestion that it doesn't have yet."""
+    removed = {r.video_id for r in entry.removed_clips}
+    for clip in suggestion.clips:
+        if not clip.struck and clip.video_id not in removed:
+            clip.given = clip.given + service.add_clip(entry, clip.video_id, clip.citations)
+    for words in suggestion.words:
+        service.add_words(entry, words.fields(), suggestion.id)
 
 
 # ---- undo ----
 
-def _undo(suggestion, version):
+def _undo(suggestion, version, user):
     """Take the last judgement away again, with all it did to Group Lore."""
     if not suggestions.same_judgement(suggestion, version):
         if suggestion.state == WAITING:
@@ -200,7 +210,7 @@ def _undo(suggestion, version):
         entry = _entry_as_accepted(suggestion, last)
         if state == WAITING:
             _must_wait_alone(suggestion)
-        _give_back(suggestion, entry, last)
+        _give_back(suggestion, entry, last, user)
     elif state == WAITING:
         _must_be_able_to_wait(suggestion)
     suggestion.judgements.remove(last)
@@ -222,21 +232,27 @@ def _entry_as_accepted(suggestion, last):
                                    'overwrite that.')
 
 
-def _give_back(suggestion, entry, last):
-    if suggestion.type == NEW:
-        db.session.delete(entry)
-    elif suggestion.type == REMOVAL:
+def _give_back(suggestion, entry, last, user):
+    if suggestion.type == REMOVAL:
         service.restore_entry(entry)
     else:
-        _unchange(suggestion, entry, last)
+        _take_out(suggestion, entry, last)
+    if suggestion.type == NEW:
+        service.delete_entry(entry, user, UNDONE)
+    elif suggestion.type == CHANGE:
+        service.write_parts(entry, last.entry_before, last.changed_at_before, last.changed_by_before_id)
+        suggestions.uncover(entry, last.at)
     for clip in suggestion.clips:
         clip.given, clip.struck = [], False
 
 
-def _unchange(suggestion, entry, last):
-    service.write_parts(entry, last.entry_before, last.changed_at_before, last.changed_by_before_id)
+def _take_out(suggestion, entry, last):
+    """Take from the entry what the accept gave it. What others did to its Clips since stays, and
+    so does what another accepted suggestion cites too."""
     for clip in suggestion.clips:
         service.take_citations(entry, clip.video_id, clip.given)
     entry.words = [w for w in entry.words if w.suggestion_id != suggestion.id]
     entry.removed_clips = [r for r in entry.removed_clips if r.removed_at != last.at]
-    suggestions.uncover(entry, last.at)
+    for other in LoreSuggestion.query.filter(LoreSuggestion.entry_id == entry.id, LoreSuggestion.id != suggestion.id,
+                                             LoreSuggestion.state == ACCEPTED, LoreSuggestion.type != REMOVAL):
+        _give(other, entry)

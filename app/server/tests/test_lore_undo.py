@@ -57,6 +57,41 @@ def test_a_clip_struck_out_is_back_after_the_undo(agent, lore_clip):
     assert len(agent.judge(verdict(s, "accept"))[0]["entry"]["clips"]) == 3
 
 
+def test_an_undone_entry_accepted_again_remembers_what_happened_to_its_clips(agent, lore_clip, admin_client):
+    wrong, good, more, joined = (lore_clip(t, "the lamp fell", night=n) for n, t in enumerate("abcd", 1))
+    s = agent.sent(new_lore("gag", "The lamp", *(quoting(c, "the lamp") for c in (wrong, good, more))))
+    [accepted] = agent.judge(verdict(s, "accept"))
+    entry_id = accepted["entry"]["id"]
+    assert admin_client.delete(f"{ENTRIES}/{entry_id}/clips/{wrong}").status_code == 200
+    joins = {"type": "clips", "entry_id": entry_id, "clips": [quoting(joined, "the lamp")]}
+    assert agent.send(joins)[0]["added"] == [joined]
+    before = agent.entry(entry_id)
+
+    result = undo(agent, s["id"])
+    assert result["entry"] is None and result["suggestion"] == s
+    read = agent.read()
+    assert read["entries"] == read["deleted_entries"] == []
+    assert agent.refused(joins)["code"] == "unknown"  # there is no such entry for now
+
+    [again] = agent.judge(verdict(s, "accept"))
+    assert {k: again["entry"][k] for k in ("id", "clips", "removed_clips")} == {
+        k: before[k] for k in ("id", "clips", "removed_clips")}
+    [answer] = agent.send({**joins, "clips": [quoting(wrong, "the lamp")]})
+    assert answer["ok"] is False and answer["dropped"][0]["why"] == "removed"
+
+
+def test_a_clip_left_out_of_an_undone_entry_stays_out_though_it_had_joined_it(agent, clip, lore_clip):
+    joined = lore_clip("b", "the lamp", night=2)
+    s = agent.sent(new_lore("gag", "The lamp", quoting(clip, "the lamp"), words=[WORDS]))
+    entry = agent.judge(verdict(s, "accept"))[0]["entry"]
+    agent.send({"type": "clips", "entry_id": entry["id"], "clips": [quoting(joined, "the lamp")]})
+    undo(agent, s["id"])
+    s = agent.sent(lore_more("extend", s, quoting(joined, "the lamp")))
+    [accepted] = agent.judge(verdict(s, "accept", without_clips=[joined]))
+    assert [c["video_id"] for c in accepted["entry"]["clips"]] == [clip]
+    assert [c["video_id"] for c in accepted["entry"]["removed_clips"]] == [joined]
+
+
 def test_undoing_an_accepted_change_brings_the_old_text_back(agent, entry, clip):
     s = agent.sent(lore_change(entry, quoting(clip, "fell on Bo"), words=[WORDS], explanation="It fell on Bo.",
                                name="Lamps"))

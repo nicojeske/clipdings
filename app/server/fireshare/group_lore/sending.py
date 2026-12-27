@@ -11,7 +11,7 @@ from ..clock import as_utc, utcnow
 from . import service, suggestions
 from .evidence import Library, nights_of, reviewed_at
 from .models import (ACCEPTED, CHANGE, GAG, HAND, NEVER, NEW, NOT_YET, ORIGINS, REMOVAL, RETURN, SOURCES, SPEECH,
-                     SUMMARY, WAITING, LoreEntry, LoreRun, LoreSuggestion, LoreSuggestionClip, LoreSuggestionWords)
+                     SUMMARY, WAITING, HumanWords, LoreEntry, LoreRun, LoreSuggestion, LoreSuggestionClip, LoreSuggestionWords)
 from .suggestions import Refused, as_set
 
 GAG_NIGHTS = 3
@@ -103,9 +103,8 @@ class Evidence:
         return 'removed' if video_id in self.removed else None
 
     def _words(self, raw):
-        _only(raw, ('text', 'origin', 'compilation', 'written_at', 'video_id'), "a human's words")
-        words = {'text': _text(raw.get('text'), 'text'), 'origin': raw.get('origin'), 'compilation': None,
-                 'written_at': None, 'video_id': None}
+        _only(raw, HumanWords.FIELDS, "a human's words")
+        words = {**dict.fromkeys(HumanWords.FIELDS), 'text': _text(raw.get('text'), 'text'), 'origin': raw.get('origin')}
         if words['origin'] not in ORIGINS:
             raise _form(f"origin must be one of {', '.join(ORIGINS)}.")
         if raw.get('compilation') is not None:
@@ -463,8 +462,7 @@ def _added(parts, old):
 
 def _said_already(suggestion, words):
     """The row of these words of a human, when the suggestion has them; else None."""
-    return next((w for w in suggestion.words if (w.text, w.origin, w.compilation, w.written_at) ==
-                 (words['text'], words['origin'], words['compilation'], words['written_at'])), None)
+    return next((w for w in suggestion.words if w.are(words)), None)
 
 
 def _in_order(citations):

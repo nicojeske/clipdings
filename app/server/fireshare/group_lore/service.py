@@ -12,7 +12,8 @@ from .. import db
 from ..clock import gaming_night, iso, utcnow
 from ..models import Video
 from ..persons import Person
-from .models import GAG, HAND, KINDS, SUMMARY, TITLE, WORD, LoreClip, LoreEntry, LoreWords, RemovedLoreClip, new_id
+from .models import (GAG, HAND, KINDS, SUMMARY, TITLE, UNDONE, WORD, LoreClip, LoreEntry, LoreWords, RemovedLoreClip,
+                     new_id)
 
 MAX_NAME = 200
 EMPTY = {'kind': None, 'name': '', 'explanation': '', 'spellings': [], 'misheard': [], 'person_ids': []}
@@ -82,9 +83,11 @@ def write_parts(entry, parts, changed_at, changed_by_id):
 
 
 def add_entry(raw, user, began=HAND, entry_id=None):
-    """Stage a new entry with the parts in `raw`; LoreError when its form is wrong."""
+    """Stage a new entry with the parts in `raw`; LoreError when its form is wrong. `entry_id`: of
+    one that was UNDONE, which is back with the Clips that were added to it or removed from it."""
     parts = parse_parts(raw)
-    entry = LoreEntry(id=entry_id or new_id(), began=began)
+    entry = db.session.get(LoreEntry, entry_id) if entry_id else LoreEntry(id=new_id(), began=began)
+    restore_entry(entry)
     write_parts(entry, parts, utcnow(), user.id)
     db.session.add(entry)
     db.session.flush()
@@ -101,7 +104,7 @@ def edit_entry(entry, raw, user):
 
 
 def delete_entry(entry, user, how=HAND):
-    """Stage the deletion of an entry, by hand or by accepting a suggestion. Nobody reads it any
+    """Stage the deletion of an entry: by hand, by accepting a suggestion, or UNDONE. Nobody reads it any
     more, but it stays stored with all that hangs on it, for `restore_entry`."""
     entry.deleted, entry.deleted_at, entry.deleted_by_id = how, utcnow(), user.id
 
@@ -153,10 +156,11 @@ def take_citations(entry, video_id, citations):
             entry.clips.remove(clip)
 
 
-def add_words(entry, text, origin, compilation=None, written_at=None, video_id=None, suggestion_id=None):
-    """Stage: the entry rests on a human's words. `origin`: brief, review_note or caption."""
-    entry.words.append(LoreWords(text=text, origin=origin, compilation=compilation, written_at=written_at,
-                                 video_id=video_id, suggestion_id=suggestion_id))
+def add_words(entry, words, suggestion_id=None):
+    """Stage: the entry rests on a human's words ({field: value}, see `HumanWords`), unless it does
+    already."""
+    if not any(w.are(words) for w in entry.words):
+        entry.words.append(LoreWords(**words, suggestion_id=suggestion_id))
 
 
 def remove_clip(entry, video_id, user):
@@ -189,9 +193,11 @@ def forget_clip(video_id):
 # ---- reading ----
 
 def get_entry(entry_id, deleted=False):
-    """The entry with this id, or None; one that was deleted only with `deleted`."""
+    """The entry with this id, or None; one that was deleted only with `deleted`, one that was
+    UNDONE never."""
     entry = db.session.get(LoreEntry, entry_id) if entry_id else None
-    return entry if entry is not None and (deleted or entry.deleted is None) else None
+    there = entry is not None and (entry.deleted is None or deleted and entry.deleted != UNDONE)
+    return entry if there else None
 
 
 def version_of(entry):
@@ -262,8 +268,7 @@ def entries_json(entries, admin=False):
             'spellings': e.spellings, 'misheard': e.misheard,
             'persons': [{'id': p.id, 'name': p.name} for p in by_name(e.persons)],
             'clips': clips,
-            'words': [{'text': w.text, 'origin': w.origin, 'compilation': w.compilation,
-                       'written_at': iso(w.written_at), 'video_id': w.video_id} for w in e.words],
+            'words': [w.json() for w in e.words],
             'began': e.began,
             'last_change': {'at': iso(e.changed_at), 'by': e.changed_by.mention_json() if e.changed_by else None},
         }

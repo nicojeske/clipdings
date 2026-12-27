@@ -236,3 +236,19 @@ def test_an_edit_of_another_part_while_accepting_counts_as_an_edit(agent, add_lo
     [result] = agent.judge(verdict(s, "accept", parts=parts))
     assert result["entry"]["explanation"] == "It fell on Bo." and result["entry"]["name"] == parts.get("name", "The lamp")
     assert result["suggestion"]["judged"]["edited"] is edited
+
+
+def test_words_and_quotes_that_two_suggestions_cite_stand_once_and_stay_while_one_of_them_does(agent, entry, clip):
+    said = {**WORDS, "compilation": "May reel", "written_at": "2026-05-09T18:00:00+00:00"}
+    first = agent.sent(lore_change(entry, quoting(clip, "the lamp"), words=[said], name="Lamps"))
+    [accepted] = agent.judge(verdict(first, "accept"))
+    second = agent.sent(lore_change(accepted["entry"], quoting(clip, "the lamp"), words=[said, WORDS], misheard=["Lame"]))
+    [result] = agent.judge(verdict(second, "accept", parts={"misheard": entry["misheard"]}))  # the text stays as it is
+    without_link = {"video_id": None}
+    alone = {"compilation": None, "written_at": None, **without_link}
+    assert result["entry"]["words"] == [{**said, **without_link}, {**WORDS, **alone}]
+
+    [undone] = agent.judge(verdict(accepted["suggestion"], "undo"))
+    assert undone["ok"] and undone["entry"]["name"] == entry["name"]
+    assert sorted(w["compilation"] or "" for w in undone["entry"]["words"]) == ["", "May reel"]
+    assert undone["entry"]["clips"][0]["citations"] == result["entry"]["clips"][0]["citations"]
