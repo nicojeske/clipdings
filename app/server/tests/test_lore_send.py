@@ -30,6 +30,8 @@ def test_a_new_suggestion_waits_with_all_it_rests_on(agent, person, lore_clip, a
         {"time": None, "quote": "at the lake", "source": "title"},
         {"time": None, "quote": "waits for the flunk", "source": "summary"}]
     assert s["nights"] == 1
+    [said] = s["words"]
+    assert said.pop("clip")["title"] == "At the lake"
     assert s["words"] == [{"text": "We say that every time.", "origin": "review_note", "compilation": "reel-7",
                            "written_at": "2026-05-04T08:00:00+00:00", "video_id": clip, "new": False}]
     assert s["sent_at"].endswith("+00:00") and s["judged"] is None and s["came_back"] is None
