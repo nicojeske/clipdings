@@ -46,6 +46,7 @@ def test_a_change_touches_only_its_own_parts(agent, entry, clip, edit):
     assert [c["video_id"] for c in now["clips"]] == [clip]
     s = agent.suggestion(s["id"])
     assert s["state"] == "accepted" and s["parts"] == {"explanation": "It fell on Bo."}
+    assert agent.judge(verdict(s, "accept"))[0]["code"] == "judged"
     # the only copy of the old text
     assert s["old"] == {"kind": "fact", "name": "Lamps", "explanation": "It fell on Ana.",
                         "spellings": ["Lampe", "Lampen"], "misheard": ["Lambe"], "person_ids": []}
@@ -192,6 +193,7 @@ def test_an_accepted_removal_takes_the_entry_away_and_keeps_its_text(agent, entr
     assert s["entry"] == {"id": entry["id"], "kind": "fact", "name": "The lamp", "deleted": True}
     assert s["old"]["explanation"] == "It fell on Ana." and s["old"]["spellings"] == ["Lampe"]
     assert agent.refused(lore_change(entry, quoting(clip, "the lamp"), name="x"))["code"] == "gone"
+    assert agent.judge(verdict(s, "accept"))[0]["code"] == "judged"
 
 
 def test_two_entries_that_name_each_other_do_not_both_go(agent, entry, add_lore):
@@ -275,3 +277,26 @@ def test_words_and_quotes_that_two_suggestions_cite_stand_once_and_stay_while_on
     assert undone["ok"] and undone["entry"]["name"] == entry["name"]
     assert sorted(w["compilation"] or "" for w in undone["entry"]["words"]) == ["", "May reel"]
     assert undone["entry"]["clips"][0]["citations"] == result["entry"]["clips"][0]["citations"]
+
+
+@pytest.mark.parametrize("second", ["accept", "take_back", "not_yet", "never"])
+@pytest.mark.parametrize("first", ["not_yet", "never"])
+def test_a_judgement_of_a_dismissed_one_whose_entry_was_edited_since_gets_the_newer_version(
+        agent, entry, clip, edit, admin_client, first, second):
+    s = agent.sent(lore_change(entry, quoting(clip, "fell on Bo"), explanation="It fell on Bo."))
+    [seen] = agent.judge(verdict(s, first))
+    edit(explanation="It fell on Cleo.")
+    [told] = agent.judge(verdict(seen["suggestion"], second))
+    assert (told["ok"], told["code"]) == (False, "outdated") and "newer" in told["error"]
+    assert told["suggestion"] == agent.suggestion(s["id"]) and told["suggestion"]["choose"] == ["explanation"]
+    assert agent.entry(entry["id"])["explanation"] == "It fell on Cleo."
+    # one that somebody judged since was not edited, but judged
+    agent.judge(verdict(told["suggestion"], "take_back"))
+    assert agent.judge(verdict(told["suggestion"], second))[0]["code"] == "outdated"  # it waits by now
+    agent.judge(verdict(agent.suggestion(s["id"]), "never"))
+    assert agent.judge(verdict(told["suggestion"], second))[0]["code"] == "judged"
+    # and one whose entry is gone is not shown again to be judged
+    seen = agent.suggestion(s["id"])
+    admin_client.delete(f"{ENTRIES}/{entry['id']}")
+    if second in ("accept", "take_back"):
+        assert agent.judge(verdict(seen, second))[0]["code"] == "gone"

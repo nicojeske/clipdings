@@ -109,34 +109,55 @@ def count_waiting():
     return sum(is_there(s) for s in LoreSuggestion.query.filter_by(state=WAITING))
 
 
-def note(suggestion, verdict, user, at=None, **more):
+def rests_on_nothing(suggestion):
+    return not (suggestion.clips or suggestion.words or suggestion.same_as_id)
+
+
+def record_judgement(suggestion, verdict, user, at=None, **more):
     """Stage: this happened to the suggestion."""
     suggestion.judgements.append(LoreJudgement(verdict=verdict, at=at or utcnow(), by_id=user.id, **more))
-    suggestion.state = STATE_AFTER[verdict]
+    enter(suggestion, STATE_AFTER[verdict])
+
+
+def enter(suggestion, state):
+    """Stage: the suggestion (flushed) is in this state. The caller has refused a second one that
+    would wait for an entry (`waiting_on`); one that waited and disappeared before stays away for
+    good, so that it can't come back beside this one."""
+    suggestion.state = state
+    if state == WAITING and suggestion.type != NEW:
+        for other in LoreSuggestion.query.filter(LoreSuggestion.entry_id == suggestion.entry_id,
+                                                 LoreSuggestion.state == WAITING, LoreSuggestion.type != NEW,
+                                                 LoreSuggestion.id != suggestion.id):
+            db.session.delete(other)
 
 
 def entry_edited(entry, user):
     """Stage: a waiting change disappears once the entry has all of it."""
     waiting = waiting_on(entry.id)
     if waiting is not None and waiting.type == CHANGE and not open_parts(waiting, entry):
-        note(waiting, COVERED, user, at=entry.changed_at)
+        record_judgement(waiting, COVERED, user, at=entry.changed_at)
 
 
-def uncover(entry, at):
-    """Stage: what disappeared with the edit at that moment waits again, the edit being undone."""
-    for s in LoreSuggestion.query.filter_by(entry_id=entry.id, state=COVERED):
-        if last_judgement(s).at == at:
-            s.judgements.pop()
-            s.state = WAITING
+def covered_by_edit(entry, at):
+    """The change that disappeared with the edit of the entry at that moment, or None."""
+    covered = LoreSuggestion.query.filter_by(entry_id=entry.id, state=COVERED)
+    return next((s for s in covered if last_judgement(s).at == at), None)
+
+
+def uncover(suggestion):
+    """Stage: a change that disappeared waits again, the edit that covered it being undone."""
+    suggestion.judgements.pop()
+    enter(suggestion, WAITING)
 
 
 def forget_clip(video_id):
     """Stage: a deleted Clip's citations go with their quotes, in every state. A human's words
-    about it stay, without the link. A waiting suggestion that rests on nothing else goes too."""
+    about it stay, without the link. A suggestion that waits, or would again if the edit that
+    covered it was undone, goes too when it rests on nothing else."""
     cited = [c.suggestion for c in LoreSuggestionClip.query.filter_by(video_id=video_id)]
     for suggestion in cited:
         suggestion.clips = [c for c in suggestion.clips if c.video_id != video_id]
-        if suggestion.state == WAITING and not (suggestion.clips or suggestion.words or suggestion.same_as_id):
+        if suggestion.state in (WAITING, COVERED) and rests_on_nothing(suggestion):
             db.session.delete(suggestion)
     LoreSuggestionWords.query.filter_by(video_id=video_id).update({'video_id': None})
     for run in LoreRun.query.filter(cast(LoreRun.answers, db.Text).contains(video_id)):

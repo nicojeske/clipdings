@@ -247,7 +247,7 @@ class Send:
         if state == NOT_YET:
             for cited_before in (*s.clips, *s.words):
                 cited_before.new = False
-            suggestions.note(s, RETURN, self.user)
+            suggestions.record_judgement(s, RETURN, self.user)
         self._cite(s, evidence, *later)
         db.session.flush()
         self._taken(s, ref, ahead)
@@ -366,6 +366,7 @@ class Send:
         db.session.add(suggestion)
         self._cite(suggestion, evidence)
         db.session.flush()
+        suggestions.enter(suggestion, WAITING)
         self.suggestions.append(suggestion)
         self.sent.add(suggestion.id)
         self._taken(suggestion, ref, ahead)
