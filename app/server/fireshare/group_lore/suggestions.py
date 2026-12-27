@@ -220,7 +220,7 @@ def _clip_json(clip, video):
 
 def suggestions_json(suggestions):
     """The suggestions as admins and their agents read them."""
-    videos = service.videos_by_id({c.video_id for s in suggestions for c in s.clips})
+    videos = service.videos_by_id({cited.video_id for s in suggestions for cited in (*s.clips, *s.words)})
     return [_suggestion_json(s, videos) for s in suggestions]
 
 
@@ -242,7 +242,7 @@ def _suggestion_json(s, videos):
         'reason': s.reason,
         'differs_from': [_other(i, why) for i, why in s.differs.items()],
         'clips': clips, 'nights': len({c['night'] for c in clips} - {None}),
-        'words': [{**w.json(), 'new': w.new} for w in s.words],
+        'words': [{**service.words_json(w, videos, admin=True), 'new': w.new} for w in s.words],
         'sent_at': iso(s.sent_at),
         'came_back': {'dismissed_at': iso(dismissal.at), 'dismissed_by': _mention(dismissal.by)} if dismissal else None,
         'judged': {'at': iso(judged.at), 'by': _mention(judged.by), 'edited': judged.edited} if judged else None,

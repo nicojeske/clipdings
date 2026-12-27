@@ -239,6 +239,13 @@ def clip_info(video_id, video, admin=False):
     return info
 
 
+def words_json(words, videos, admin=False):
+    """A human's words; `admin` adds `clip`, the Clip they are about, from `videos` (`videos_by_id`)."""
+    video = videos.get(words.video_id)
+    clip = {'clip': clip_info(words.video_id, video, admin=True) if video else None} if admin else {}
+    return {**words.json(), **clip}
+
+
 def _trim(video):
     """{start, end} in seconds of what a trimmed Clip still plays (end None: to the end), None for
     a whole one. Citations keep the times of the whole Clip."""
@@ -252,8 +259,8 @@ def _title(video):
 
 def entries_json(entries, admin=False):
     """The entries as the library API gives them. `admin` adds what only an admin sees: `new`,
-    `trim` and `night` on each clip, `removed_clips`, `version` and, for a deleted one, `deleted`."""
-    ids = {c.video_id for e in entries for c in [*e.clips, *(e.removed_clips if admin else [])]}
+    `trim` and `night` on each clip, `clip` on a human's words, `removed_clips`, `version` and, for a deleted one, `deleted`."""
+    ids = {c.video_id for e in entries for c in [*e.clips, *([*e.removed_clips, *e.words] if admin else [])]}
     videos = videos_by_id(ids)
 
     def when(pair):
@@ -273,7 +280,7 @@ def entries_json(entries, admin=False):
             'spellings': e.spellings, 'misheard': e.misheard,
             'persons': [{'id': p.id, 'name': p.name} for p in by_name(e.persons)],
             'clips': clips,
-            'words': [w.json() for w in e.words],
+            'words': [words_json(w, videos, admin) for w in e.words],
             'began': e.began,
             'last_change': {'at': iso(e.changed_at), 'by': e.changed_by.mention_json() if e.changed_by else None},
         }

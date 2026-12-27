@@ -24,10 +24,11 @@ began: hand|suggestion, last_change: {at, by}, removed_clips}:
   `trim` {start, end|null}: what a trimmed clip still plays, else null; citations keep the times
   of the whole clip.
   `night`: the date of its Gaming night, which lasts until 6 am.
-- words, a human's: {text, origin: brief|review_note|caption, compilation, written_at, video_id}.
+- words, a human's: {text, origin: brief|review_note|caption, compilation, written_at, video_id, clip}.
+  `clip`: the one they are about as in `clips`, without what a citation adds, or null.
 - removed_clips: {video_id, title, removed_at, removed_by}.
 - version: changes with every part of the entry; an agent names it when it suggests a change.
-The library API gives the same entries without `night`, `new`, `trim`, `removed_clips` and `version`.
+The library API gives the same entries without `night`, `new`, `trim`, `clip`, `removed_clips` and `version`.
 
 An edit that covers a waiting Lore Suggestion makes it disappear, and so does a deletion. The
 deletion is kept as a "never": /api/lore lists the entry and can take it back.

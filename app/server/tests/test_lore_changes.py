@@ -269,7 +269,7 @@ def test_words_and_quotes_that_two_suggestions_cite_stand_once_and_stay_while_on
     [accepted] = agent.judge(verdict(first, "accept"))
     second = agent.sent(lore_change(accepted["entry"], quoting(clip, "the lamp"), words=[said, WORDS], misheard=["Lame"]))
     [result] = agent.judge(verdict(second, "accept", parts={"misheard": entry["misheard"]}))  # the text stays as it is
-    without_link = {"video_id": None}
+    without_link = {"video_id": None, "clip": None}
     alone = {"compilation": None, "written_at": None, **without_link}
     assert result["entry"]["words"] == [{**said, **without_link}, {**WORDS, **alone}]
 
