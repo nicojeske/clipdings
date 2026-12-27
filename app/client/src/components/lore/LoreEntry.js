@@ -80,7 +80,7 @@ const LoreEntry = ({ entry, persons, target, draft, setDraft, onSaved, player, a
         <Box sx={{ mt: 1 }}>
           <Spellings spellings={entry.spellings} misheard={entry.misheard} />
           <Box sx={{ mt: 1 }}>
-            <HumanWords words={entry.words} />
+            <HumanWords words={entry.words} onPlay={player.play} playing={player.cue} />
             {entry.clips.map((clip) => (
               <ClipCitations key={clip.video_id} clip={clip} onPlay={player.play} playing={player.cue} onRemove={entry.kind === 'gag' ? removeClip : null} />
             ))}

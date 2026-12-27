@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  fateOf, gistOf, inboxGroups, isDismissed, isWaiting, kindCounts, landing, neighbour, openParts, partText, readSuggestion, restsOn, suggestionPath, typeOf,
+  bringsFact, fateOf, gistOf, inboxGroups, isDismissed, isWaiting, kindCounts, landing, neighbour, openParts, partText, readSuggestion, restsOn, suggestionPath, typeOf,
 } from './suggestionModel'
 
 const ana = { id: 1, name: 'Ana' }
@@ -165,4 +165,12 @@ describe('a link to the page', () => {
     expect(go('?tab=lore')).toEqual({ view: 'suggestions' })
     expect(go('?view=nonsense', { ...lore, suggestions: [] })).toEqual({ view: 'lore' })
   })
+})
+
+it('warns of a fact only where accepting brings one', () => {
+  const s = (kind, type = 'new') => ({ kind, type })
+  expect(bringsFact([s('gag'), s('fact')])).toBe(true)
+  expect(bringsFact([s('word'), s('fact', 'change')])).toBe(true)
+  expect(bringsFact([s('gag'), s('fact', 'removal')])).toBe(false)
+  expect(bringsFact([])).toBe(false)
 })

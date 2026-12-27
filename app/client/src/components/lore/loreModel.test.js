@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  changedParts, citationLabel, draftOf, emptyDraft, entryPath, evidenceText, homeOf, lorePages, newClipIds, originText, partsOf,
+  changedParts, citationLabel, cueOfWords, draftOf, emptyDraft, entryPath, evidenceText, homeOf, lorePages, newClipIds, originText, partsOf,
   playFrom, problem, searchPages, sections, startPage, watchPath, WHOLE_GROUP, wordsOrigin,
 } from './loreModel'
 
@@ -184,4 +184,12 @@ describe('the times of a citation', () => {
 
 it('a link opens one entry', () => {
   expect(entryPath('ab12')).toBe('/settings?tab=lore&entry=ab12')
+})
+
+it("a human's words play the clip they are about from its start", () => {
+  const clip = { video_id: 'v1', title: 'At the lake', trim: { start: 5, end: null } }
+  const cue = cueOfWords({ text: 'She means the lake.', video_id: 'v1', clip })
+  expect(cue).toEqual({ clip, citation: { time: null, quote: 'She means the lake.', source: null } })
+  expect(playFrom(cue.citation, clip.trim)).toBe(0)
+  expect(cueOfWords({ text: 'So we say.', video_id: null, clip: null })).toBe(null)
 })

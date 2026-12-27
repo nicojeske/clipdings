@@ -126,6 +126,9 @@ export const playFrom = ({ time }, trim) => {
   return at === null ? null : Math.max(0, at - LEAD)
 }
 
+// What to play for a human's words: the clip they are about, or null.
+export const cueOfWords = ({ text, clip }) => clip && { clip, citation: { time: null, quote: text, source: null } }
+
 export const watchPath = (videoId, citation, trim) => {
   const from = playFrom(citation, trim)
   return `/watch/${videoId}${from ? `?t=${from}` : ''}`

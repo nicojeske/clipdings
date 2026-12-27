@@ -5,7 +5,7 @@ import { Box, Button, Chip, IconButton, Tooltip, Typography } from '@mui/materia
 import CloseIcon from '@mui/icons-material/Close'
 import OpenInNewIcon from '@mui/icons-material/OpenInNew'
 import PlayArrowIcon from '@mui/icons-material/PlayArrow'
-import { citationLabel, day, KINDS, playFrom, watchPath, wordsOrigin } from './loreModel'
+import { citationLabel, cueOfWords, day, KINDS, playFrom, watchPath, wordsOrigin } from './loreModel'
 import { typeOf } from './suggestionModel'
 
 export const muted = '#FFFFFFB3'
@@ -61,6 +61,14 @@ const iconSx = { p: 0.25, color: faint }
 const isPlaying = (cue, clip, c) =>
   Boolean(cue) && cue.clip.video_id === clip.video_id && cue.citation.time === c.time && cue.citation.quote === c.quote
 
+const OpenClip = ({ to }) => (
+  <Tooltip title="Open the clip's page">
+    <IconButton component={RouterLink} to={to} size="small" aria-label="Open the clip's page" sx={iconSx}><OpenInNewIcon sx={{ fontSize: 15 }} /></IconButton>
+  </Tooltip>
+)
+
+const clipLine = (clip) => `${clip.title || 'Untitled'} · ${day(clip.recorded_at || clip.uploaded_at)}`
+
 // A clip an entry lists, with its quotes; a click on one plays it. `playing` is what the
 // player is at (a cue). `onRemove` only where the clip can be removed, `onStrike` where it can be
 // struck out of what is accepted (`struck`: it is). `firstKey`: the number key of the first quote.
@@ -94,14 +102,10 @@ export const ClipCitations = ({ clip, onPlay, playing, onRemove, onStrike, struc
       })}
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, pl: '74px', pr: 1 }}>
         <Typography noWrap sx={{ fontSize: 12, color: faint, flex: 1, minWidth: 0 }}>
-          {clip.title || 'Untitled'} · {day(clip.recorded_at || clip.uploaded_at)}
+          {clipLine(clip)}
           {clip.added_at && ` · added by the agent, ${day(clip.added_at)}`}
         </Typography>
-        <Tooltip title="Open the clip's page">
-          <IconButton component={RouterLink} to={watchPath(clip.video_id, first, clip.trim)} size="small" aria-label="Open the clip's page" sx={iconSx}>
-            <OpenInNewIcon sx={{ fontSize: 15 }} />
-          </IconButton>
-        </Tooltip>
+        <OpenClip to={watchPath(clip.video_id, first, clip.trim)} />
         {onStrike && (
           <Button size="small" color="inherit" onClick={() => onStrike(clip)} sx={{ ml: 0, py: 0, minWidth: 0, fontSize: 12, color: faint }}>{struck ? 'Put back' : 'Leave out'}</Button>
         )}
@@ -116,10 +120,27 @@ export const ClipCitations = ({ clip, onPlay, playing, onRemove, onStrike, struc
   )
 }
 
-export const HumanWords = ({ words }) =>
-  words.map((w, i) => (
-    <Box key={i} sx={{ borderRadius: '8px', bgcolor: '#CE93D81A', px: 1.5, py: 1, mb: 0.5 }}>
-      <Typography sx={{ fontSize: 14, color: 'white', overflowWrap: 'anywhere' }}>„{w.text}“ {w.new && <Tag color={NEW_COLOR}>new</Tag>}</Typography>
-      <Typography sx={{ fontSize: 12, color: '#CE93D8' }}>{wordsOrigin(w)}</Typography>
-    </Box>
-  ))
+// A human's words, and the clip they are about, which a click plays.
+export const HumanWords = ({ words, onPlay, playing }) =>
+  words.map((w, i) => {
+    const cue = cueOfWords(w)
+    const active = cue && isPlaying(playing, cue.clip, cue.citation)
+    return (
+      <Box key={i} data-testid="human-words" sx={{ borderRadius: '8px', bgcolor: '#CE93D81A', px: 1.5, py: 1, mb: 0.5 }}>
+        <Typography sx={{ fontSize: 14, color: 'white', overflowWrap: 'anywhere' }}>„{w.text}“ {w.new && <Tag color={NEW_COLOR}>new</Tag>}</Typography>
+        <Typography sx={{ fontSize: 12, color: '#CE93D8' }}>{wordsOrigin(w)}</Typography>
+        {cue && (
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mt: 0.25 }}>
+            <Box
+              component="button" type="button" title="Play the clip these words are about" onClick={() => onPlay(cue.clip, cue.citation)}
+              sx={{ ...plainButton, display: 'flex', alignItems: 'center', gap: 0.5, flex: 1, minWidth: 0, fontSize: 12, color: active ? link : muted, '&:hover': { color: link } }}
+            >
+              <PlayArrowIcon sx={{ fontSize: 18 }} />
+              <Typography component="span" noWrap sx={{ fontSize: 12, minWidth: 0 }}>{clipLine(cue.clip)}</Typography>
+            </Box>
+            <OpenClip to={watchPath(cue.clip.video_id, cue.citation, cue.clip.trim)} />
+          </Box>
+        )}
+      </Box>
+    )
+  })

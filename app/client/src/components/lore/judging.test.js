@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  acceptLabel, batchOf, blockedBy, cardFor, judgementLabel, judgementOf, messageOf, newCard, pickText, proposedDraft, strikeClip, toggleEdit, undoMessageOf, undoOf,
+  acceptLabel, batchOf, blockedBy, cardFor, judgementLabel, judgementOf, messageOf, newCard, pickText, suggestedDraft, strikeClip, toggleEdit, undoMessageOf, undoOf,
 } from './judging'
 import { readSuggestion } from './suggestionModel'
 
@@ -59,9 +59,9 @@ describe('a judgement', () => {
 
 describe('the form for a suggestion', () => {
   it('starts with the entry as it would be', () => {
-    expect(proposedDraft(tall, {})).toEqual({ kind: 'fact', name: 'Tall', explanation: 'x', spellings: [], misheard: [], persons: [bo] })
-    expect(proposedDraft(clash, {})).toMatchObject({ name: 'The lamp', explanation: 'Suggested.', spellings: ['lamp', 'lamps'], persons: [ana] })
-    expect(proposedDraft(clash, { explanation: 'now' }).explanation).toBe('By hand.')
+    expect(suggestedDraft(tall, {})).toEqual({ kind: 'fact', name: 'Tall', explanation: 'x', spellings: [], misheard: [], persons: [bo] })
+    expect(suggestedDraft(clash, {})).toMatchObject({ name: 'The lamp', explanation: 'Suggested.', spellings: ['lamp', 'lamps'], persons: [ana] })
+    expect(suggestedDraft(clash, { explanation: 'now' }).explanation).toBe('By hand.')
   })
   it('follows a text picked while it is open', () => {
     const card = pickText(clash, toggleEdit(clash, newCard(clash)), 'explanation', 'now')
@@ -160,6 +160,10 @@ describe('what a judgement came to', () => {
   })
   it('says what became of one that somebody else judged first', () => {
     expect(messageOf([tall], [taken])).toBe('Boss dismissed "Tall" as "never" on Dec 2, 2026. Your verdict was not used.')
+  })
+  it('says that a dismissed one changed meanwhile: it is not open anywhere', () => {
+    const dismissed = read(raw('Tall', { state: 'never', judged: { at: '2026-05-01T10:00:00Z', by: null, edited: false } }))
+    expect(messageOf([dismissed], [{ id: 'Tall', ok: false, code: 'outdated', error: 'x', suggestion: dismissed }])).toBe('"Tall" changed meanwhile: look at it again.')
   })
   it('says nothing of one that changed and is open: the page shows its new version', () => {
     expect(messageOf([clash], [newer])).toBeNull()

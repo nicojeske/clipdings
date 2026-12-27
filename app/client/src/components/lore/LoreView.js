@@ -8,7 +8,7 @@ import { isWaiting } from './suggestionModel'
 import { btn, faint, link, muted, NEW_COLOR, plainButton, Tag, TypeTag } from './LoreParts'
 import { EntryEditor } from './EntryForm'
 import LoreEntry, { entryAnchor } from './LoreEntry'
-import Proposal from './Proposal'
+import SuggestionInText from './SuggestionInText'
 import { FloatingPlayer, useClipCue } from './LorePlayer'
 
 // A list on the left and what is open on the right, each scrolling by itself; one above the other
@@ -100,8 +100,8 @@ const LoreView = ({ lore, actions, judging, page: pageKey, target, openPage, ope
     return entry
   }
 
-  const proposal = (s) =>
-    s && <Proposal key={s.id} s={s} one={judging.of(s)} onSeen={judging.open} persons={lore.persons} player={player} marked={target?.id === s.id} onReview={onReview} onOther={onOther} />
+  const inText = (s) =>
+    s && <SuggestionInText key={s.id} s={s} controls={judging.controlsOf(s)} onSeen={judging.open} persons={lore.persons} player={player} marked={target?.id === s.id} onReview={onReview} onOther={onOther} />
 
   return (
     <>
@@ -151,10 +151,10 @@ const LoreView = ({ lore, actions, judging, page: pageKey, target, openPage, ope
                   draft={drafts[e.id]} setDraft={(d) => setDraft(e.id, d)}
                   onSaved={(saved) => !isAbout(open.key)(saved) && goTo(saved, homeOf(saved))}
                 >
-                  {proposal(changeOf(e))}
+                  {inText(changeOf(e))}
                 </LoreEntry>
               ))}
-              {s.waiting.map(proposal)}
+              {s.waiting.map(inText)}
             </Box>
           ))}
           {!open.entries.length && !open.waits && <Typography sx={{ color: faint, fontSize: 15, mt: 2 }}>No lore here yet.</Typography>}

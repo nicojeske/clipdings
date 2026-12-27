@@ -1,5 +1,5 @@
 import { changedParts, draftOf, partsOf, problem } from './loreModel'
-import { fateOf, openParts } from './suggestionModel'
+import { fateOf, isWaiting, openParts } from './suggestionModel'
 
 // Judging Lore Suggestions: what an admin did to one before the verdict (its card), what is sent
 // to the server, and what came of it. No React and no server in here.
@@ -18,7 +18,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 export const newCard = (s) => ({ seen: s, draft: null, picks: {}, without: [], notice: null })
 
 // The entry as it would be after accepting.
-export const proposedDraft = (s, picks) => {
+export const suggestedDraft = (s, picks) => {
   const all = draftOf(s)
   if (!s.current) return all
   const parts = openParts(s).filter((p) => picks[p] !== 'now').map(draftKey)
@@ -26,12 +26,12 @@ export const proposedDraft = (s, picks) => {
 }
 
 export const toggleEdit = (s, card) =>
-  card.draft ? { ...card, draft: null, without: [] } : { ...card, draft: proposedDraft(s, card.picks) }
+  card.draft ? { ...card, draft: null, without: [] } : { ...card, draft: suggestedDraft(s, card.picks) }
 
 export const pickText = (s, card, part, which) => {
   const picks = { ...card.picks, [part]: which }
   const key = draftKey(part)
-  return { ...card, picks, draft: card.draft && { ...card.draft, [key]: proposedDraft(s, picks)[key] } }
+  return { ...card, picks, draft: card.draft && { ...card.draft, [key]: suggestedDraft(s, picks)[key] } }
 }
 
 export const strikeClip = (card, videoId) => ({
@@ -39,7 +39,7 @@ export const strikeClip = (card, videoId) => ({
 })
 
 const editedKeys = (s, card) => {
-  const before = proposedDraft(s, card.picks)
+  const before = suggestedDraft(s, card.picks)
   return Object.keys(before).filter((k) => !same(before[k], card.draft[k]))
 }
 
@@ -71,12 +71,12 @@ export const cardFor = (s, card) => {
     Object.entries(card.picks).filter(([p]) => s.choose.includes(p) && same(seen.now[p], s.now[p]) && same(seen.parts[p], s.parts[p])),
   )
   const own = card.draft ? editedKeys(seen, card) : []
-  const before = proposedDraft(seen, {})
-  const after = proposedDraft(s, {})
+  const before = suggestedDraft(seen, {})
+  const after = suggestedDraft(s, {})
   return {
     seen: s,
     picks,
-    draft: card.draft && { ...proposedDraft(s, picks), ...Object.fromEntries(own.map((k) => [k, card.draft[k]])) },
+    draft: card.draft && { ...suggestedDraft(s, picks), ...Object.fromEntries(own.map((k) => [k, card.draft[k]])) },
     without: card.without.filter((v) => s.clips.some((c) => c.video_id === v)),
     notice: {
       text: same(theAgents(seen), theAgents(s))
@@ -137,7 +137,7 @@ const refusal = (name, { code, error, suggestion }) => {
 // marked too and not sent.
 export const messageOf = (suggestions, results, left = []) => {
   const alone = suggestions.length === 1 && !left.length
-  if (alone && results[0].code === 'outdated') return null // it stays open and says so itself
+  if (alone && results[0].code === 'outdated' && isWaiting(suggestions[0])) return null // it stays open and says so itself
   const refused = results.flatMap((r, i) => (r.ok ? [] : [refusal(suggestions[i].name, r)]))
   const two = left.map((s) => `"${s.name}" has two texts to choose from: judge it alone.`)
   const lines = [...refused, ...two]

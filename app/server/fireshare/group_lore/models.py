@@ -123,8 +123,8 @@ class LoreWords(HumanWords, db.Model):
 
 
 class LoreSuggestion(db.Model):
-    """A proposal to add, change or remove one entry, as the agent sent and extended it. Judging
-    never changes what it proposes. `state` is always STATE_AFTER the last of `judgements`."""
+    """What an agent suggests: to add, change or remove one entry, as it sent and extended it.
+    Judging never changes that. `state` is always STATE_AFTER the last of `judgements`."""
     __tablename__ = 'lore_suggestion'
 
     id = db.Column(db.String(32), primary_key=True, default=new_id)

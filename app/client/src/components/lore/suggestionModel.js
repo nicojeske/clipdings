@@ -89,6 +89,9 @@ export const gistOf = (s, persons) => {
   return Object.entries(s.parts).map(([part, value]) => `${PART_LABELS[part]}: ${partText(part, value, persons)}`).join(' ')
 }
 
+// Whether accepting these brings a fact into the lore, or leaves one there.
+export const bringsFact = (suggestions) => suggestions.some((s) => s.kind === 'fact' && s.type !== 'removal')
+
 // ---- links ----
 
 export const VIEWS = ['suggestions', 'lore', 'dismissed']

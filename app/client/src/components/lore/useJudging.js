@@ -84,8 +84,8 @@ export const useJudging = ({ judge: send, remove }) => {
     message, say, undo, judge, open, removeEntry, restoreEntry,
     lastDone: history[history.length - 1]?.label || null,
     isKnown: (id) => known.current.has(id),
-    // All there is to do with one suggestion that waits.
-    of: (s) => {
+    // All there is to do with a suggestion that waits, and its card.
+    controlsOf: (s) => {
       const card = cardFor(s, cards[s.id])
       const blocked = blockedBy(s, card)
       return {
