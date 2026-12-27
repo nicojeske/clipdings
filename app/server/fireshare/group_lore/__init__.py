@@ -8,6 +8,7 @@ Lore Suggestions, which add to it (/api/lore, `suggestion_routes`):
 - `suggestions`: their states and how they are read. `corrected_words`: what else an agent reads.
 - `sending`: the items of a run, checked and stored; `evidence` checks them against the library.
 - `judging`: accept, dismiss, take back, undo.
+- `notice`: the Discord message about a run that brought some.
 
 Seam for the Scribe and Gemini steps: `get_group_lore()`.
 """

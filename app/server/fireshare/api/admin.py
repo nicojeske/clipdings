@@ -80,6 +80,8 @@ def get_or_update_config():
             # Strip sensitive API keys when the demo account is viewing config
             if demo_mode and current_user.username == 'demo':
                 config.get('integrations', {}).pop('steamgriddb_api_key', None)
+            if not current_user.admin:  # demo mode lets others in
+                config.get('integrations', {}).pop('lore_discord_webhook_url', None)
             return config
         else:
             return jsonify({})
@@ -99,6 +101,9 @@ def get_or_update_config():
         if error:
             return Response(status=400, response=error)
         review_settings.keep_stored(config)  # only the enrichment settings route changes the gate
+        if not current_user.admin:  # demo mode lets others in, and the GET didn't show it to them
+            stored = json.loads(config_path.read_text()).get('integrations', {})
+            config.setdefault('integrations', {})['lore_discord_webhook_url'] = stored.get('lore_discord_webhook_url', '')
         config_path.write_text(json.dumps(config, indent=2))
 
         _sync_warning(PUBLIC_UPLOAD_WARNING,

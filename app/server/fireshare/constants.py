@@ -41,6 +41,8 @@ DEFAULT_CONFIG = {
     "discord_ping_on_tag_add": True,
     "discord_attach_preview": True,
     "discord_upload_limit_mb": 20,
+    # Fork: where admins hear about new Lore Suggestions (group_lore/notice.py).
+    "lore_discord_webhook_url": "",
     "generic_webhook_url": "",
     "generic_webhook_payload": {},
     # Hold new-video webhooks until the video's transcodes are made.
