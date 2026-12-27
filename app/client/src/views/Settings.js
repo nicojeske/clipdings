@@ -49,6 +49,7 @@ import GameSearch from '../components/game/GameSearch'
 import SecuritySettings from '../components/settings/SecuritySettings'
 import UploadTokens from '../components/settings/UploadTokens'
 import DiscordTagMentions from '../components/settings/DiscordTagMentions'
+import LoreWebhook from '../components/settings/LoreWebhook'
 import DiscordLogin from '../components/settings/DiscordLogin'
 import ChangePassword from '../components/settings/ChangePassword'
 import UserManagement from '../components/settings/UserManagement'
@@ -993,6 +994,20 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
                         integrations: { ...prev.integrations, ...patch },
                       }))
                     }
+                  />
+
+                  <Divider />
+
+                  <LoreWebhook
+                    url={updatedConfig.integrations?.lore_discord_webhook_url || ''}
+                    isValidUrl={isValidDiscordWebhook}
+                    onChange={(url) =>
+                      setUpdatedConfig((prev) => ({
+                        ...prev,
+                        integrations: { ...prev.integrations, lore_discord_webhook_url: url },
+                      }))
+                    }
+                    setAlert={setAlert}
                   />
 
                   <Divider />

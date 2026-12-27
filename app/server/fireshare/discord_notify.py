@@ -190,12 +190,12 @@ def ensure_preview(video, config, allow_encode=True):
 
 # --- helpers ------------------------------------------------------------------
 
-def _load_config():
+def load_config():
     paths = current_app.config['PATHS']
     with open(paths["data"] / "config.json") as f:
         return json.load(f)
 
-def _base_url(config, domain):
+def base_url(config, domain):
     base = config.get("ui_config", {}).get("shareable_link_domain", "") or domain or ""
     if not base:
         return None
@@ -254,7 +254,7 @@ def build_video_message(video, info, config, domain, preview_path=None, attach=F
     attach=True: the preview clip is uploaded with the message, so no link is needed.
     Otherwise content links straight to an H.264 file for Discord's inline player.
     The embed title and Watch button always open the watch page (the original)."""
-    base = _base_url(config, domain)
+    base = base_url(config, domain)
     if not base:
         return None
     watch_url = f"{base}/w/{video.video_id}"
@@ -327,7 +327,7 @@ def _safe_filename(title):
     return (name or "clip")[:80]
 
 def build_tag_ping_message(video, info, tag_ids, config, domain):
-    base = _base_url(config, domain)
+    base = base_url(config, domain)
     users, roles = mentions_for_tags(tag_ids, config)
     if not base or not (users or roles):
         return None
@@ -386,9 +386,16 @@ def send(webhook_url, payload, file_path=None, fallback_payload=None):
         response.raise_for_status()
         return {"status": "success", "message": "Webhook sent successfully."}
     except requests.exceptions.RequestException as e:
-        detail = getattr(getattr(e, "response", None), "text", "") or ""
-        logger.error(f"Failed to send Discord webhook: {e} {detail[:200]}")
-        return {"status": "error", "message": str(e)}
+        message = _failure(e, webhook_url)
+        logger.error(f"Failed to send Discord webhook: {message}")
+        return {"status": "error", "message": message}
+
+def _failure(error, webhook_url):
+    """What went wrong, without the webhook's address: whoever knows it can post to the channel."""
+    if error.response is None:
+        return f"Discord could not be reached ({type(error).__name__})"
+    detail = (error.response.text or "").replace(webhook_url, "…")[:200]
+    return f"Discord answered {error.response.status_code} {detail}".rstrip()
 
 
 def _send_video(webhook_url, video, info, config, domain, prefix="", allow_encode=True):
@@ -412,7 +419,7 @@ def _send_video(webhook_url, video, info, config, domain, prefix="", allow_encod
 
 def notify_new_video(video_id, config=None, domain=None):
     """Post a public video to Discord once. Returns the send result or None if skipped."""
-    config = config or _load_config()
+    config = config or load_config()
     domain = domain if domain is not None else current_app.config.get('DOMAIN')
     webhook_url = config.get("integrations", {}).get("discord_webhook_url")
     if not webhook_url:
@@ -441,7 +448,7 @@ def notify_tag_added(video_id, tag_ids, config=None, domain=None):
     """Ping the people mapped to newly added tags on an already-posted video."""
     if not tag_ids:
         return None
-    config = config or _load_config()
+    config = config or load_config()
     domain = domain if domain is not None else current_app.config.get('DOMAIN')
     integrations = config.get("integrations", {})
     webhook_url = integrations.get("discord_webhook_url")
@@ -462,7 +469,7 @@ def notify_tag_added(video_id, tag_ids, config=None, domain=None):
 
 def send_test_message(webhook_url, config=None, domain=None):
     """Send a sample rich message built from the newest public video (or a placeholder)."""
-    config = config or _load_config()
+    config = config or load_config()
     domain = domain if domain is not None else current_app.config.get('DOMAIN')
     video = (Video.query.join(VideoInfo).filter(VideoInfo.private.is_(False))
              .order_by(Video.created_at.desc()).first())
