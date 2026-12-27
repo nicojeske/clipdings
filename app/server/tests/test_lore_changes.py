@@ -1,8 +1,10 @@
 """Suggested changes and removals of an entry: sending them, accepting them, and what happens when
 somebody edits or deletes the entry by hand meanwhile."""
+from datetime import datetime
+
 import pytest
 
-from conftest import lore_change, lore_removal, quoting, verdict
+from conftest import lore_change, lore_more, lore_removal, quoting, verdict
 
 ENTRIES = "/api/admin/group-lore/entries"
 WORDS = {"text": "No, it's the other way round.", "origin": "caption"}
@@ -46,6 +48,7 @@ def test_a_change_touches_only_its_own_parts(agent, entry, clip, edit):
     assert [c["video_id"] for c in now["clips"]] == [clip]
     s = agent.suggestion(s["id"])
     assert s["state"] == "accepted" and s["parts"] == {"explanation": "It fell on Bo."}
+    assert agent.judge(verdict(s, "accept"))[0]["code"] == "judged"
     # the only copy of the old text
     assert s["old"] == {"kind": "fact", "name": "Lamps", "explanation": "It fell on Ana.",
                         "spellings": ["Lampe", "Lampen"], "misheard": ["Lambe"], "person_ids": []}
@@ -82,14 +85,50 @@ def test_an_entry_has_one_waiting_suggestion(agent, entry, clip, lore_clip):
 
 
 @pytest.mark.parametrize("how", ["not_yet", "never"])
-def test_the_same_change_or_a_removal_does_not_come_back_as_a_new_one(agent, entry, clip, lore_clip, how):
+def test_the_same_change_does_not_come_back_as_a_new_one(agent, entry, clip, lore_clip, how):
+    s = agent.sent(lore_change(entry, quoting(clip, "the lamp"), name="Lamps"))
+    agent.judge(verdict(s, how))
+    answer = agent.refused(lore_change(entry, quoting(lore_clip("b", "the lamp"), "the lamp"), name="Lamps"))
+    assert (answer["code"], answer["suggestion_id"]) == (how, s["id"])
+    assert '"Lamps"' in answer["error"]
+
+
+@pytest.mark.parametrize("how", ["not_yet", "never"])
+def test_a_removal_comes_back_as_a_new_one_only_on_another_ground(agent, entry, clip, lore_clip, add_lore, how):
+    twin, other_twin = (add_lore("fact", name, explanation="The same.")["id"] for name in ("Twin", "Triplet"))
     other = quoting(lore_clip("b", "the lamp"), "the lamp")
-    for first, again in ((lore_change(entry, quoting(clip, "the lamp"), name="Lamps"), lore_change(entry, other, name="Lamps")),
-                         (lore_removal(entry, quoting(clip, "the lamp")), lore_removal(entry, other))):
-        s = agent.sent(first)
+
+    def dismissed(item):
+        s = agent.sent(item)
         agent.judge(verdict(s, how))
-        answer = agent.refused(again)
-        assert (answer["code"], answer["suggestion_id"]) == (how, s["id"])
+        return s["id"]
+
+    def refused_for(item):
+        answer = agent.refused(item)
+        assert answer["code"] == how
+        return answer["suggestion_id"]
+
+    # contradicted is one ground, whatever contradicts the entry
+    contradicted = dismissed(lore_removal(entry, quoting(clip, "the lamp"), words=[WORDS]))
+    for again in (lore_removal(entry, quoting(clip, "fell on Bo")), lore_removal(entry, other),
+                  lore_removal(entry, words=[{**WORDS, "text": "It never fell."}])):
+        assert refused_for(again) == contradicted
+    # each entry that says the same is another one
+    double = dismissed(lore_removal(entry, same_as=twin))
+    assert refused_for(lore_removal(entry, other, same_as=twin)) == double
+    assert refused_for(lore_removal(entry, other)) == contradicted
+    assert agent.sent(lore_removal(entry, same_as=other_twin))
+
+
+def test_a_not_yet_removal_returns_with_later_evidence_only(agent, entry, clip, lore_clip):
+    s = agent.sent(lore_removal(entry, quoting(clip, "the lamp")))
+    agent.judge(verdict(s, "not_yet"))
+    s = agent.suggestion(s["id"])
+    before, after = (quoting(lore_clip(t, "the lamp", reviewed=at), "the lamp") for t, at in (
+        ("before", datetime(2020, 1, 1)), ("after", datetime(2100, 1, 1))))
+    assert agent.refused(lore_removal(entry, before))["code"] == "not_yet"
+    assert agent.refused(lore_more("return", s, before))["code"] == "no_new_evidence"
+    assert agent.sent(lore_more("return", s, after))["came_back"]
 
 
 def test_the_same_part_edited_meanwhile_demands_a_choice(agent, entry, clip, edit, admin_client):
@@ -169,6 +208,7 @@ def test_an_accepted_removal_takes_the_entry_away_and_keeps_its_text(agent, entr
     assert s["entry"] == {"id": entry["id"], "kind": "fact", "name": "The lamp", "deleted": True}
     assert s["old"]["explanation"] == "It fell on Ana." and s["old"]["spellings"] == ["Lampe"]
     assert agent.refused(lore_change(entry, quoting(clip, "the lamp"), name="x"))["code"] == "gone"
+    assert agent.judge(verdict(s, "accept"))[0]["code"] == "judged"
 
 
 def test_two_entries_that_name_each_other_do_not_both_go(agent, entry, add_lore):
@@ -236,3 +276,42 @@ def test_an_edit_of_another_part_while_accepting_counts_as_an_edit(agent, add_lo
     [result] = agent.judge(verdict(s, "accept", parts=parts))
     assert result["entry"]["explanation"] == "It fell on Bo." and result["entry"]["name"] == parts.get("name", "The lamp")
     assert result["suggestion"]["judged"]["edited"] is edited
+
+
+def test_words_and_quotes_that_two_suggestions_cite_stand_once_and_stay_while_one_of_them_does(agent, entry, clip):
+    said = {**WORDS, "compilation": "May reel", "written_at": "2026-05-09T18:00:00+00:00"}
+    first = agent.sent(lore_change(entry, quoting(clip, "the lamp"), words=[said], name="Lamps"))
+    [accepted] = agent.judge(verdict(first, "accept"))
+    second = agent.sent(lore_change(accepted["entry"], quoting(clip, "the lamp"), words=[said, WORDS], misheard=["Lame"]))
+    [result] = agent.judge(verdict(second, "accept", parts={"misheard": entry["misheard"]}))  # the text stays as it is
+    without_link = {"video_id": None, "clip": None}
+    alone = {"compilation": None, "written_at": None, **without_link}
+    assert result["entry"]["words"] == [{**said, **without_link}, {**WORDS, **alone}]
+
+    [undone] = agent.judge(verdict(accepted["suggestion"], "undo"))
+    assert undone["ok"] and undone["entry"]["name"] == entry["name"]
+    assert sorted(w["compilation"] or "" for w in undone["entry"]["words"]) == ["", "May reel"]
+    assert undone["entry"]["clips"][0]["citations"] == result["entry"]["clips"][0]["citations"]
+
+
+@pytest.mark.parametrize("second", ["accept", "take_back", "not_yet", "never"])
+@pytest.mark.parametrize("first", ["not_yet", "never"])
+def test_a_judgement_of_a_dismissed_one_whose_entry_was_edited_since_gets_the_newer_version(
+        agent, entry, clip, edit, admin_client, first, second):
+    s = agent.sent(lore_change(entry, quoting(clip, "fell on Bo"), explanation="It fell on Bo."))
+    [seen] = agent.judge(verdict(s, first))
+    edit(explanation="It fell on Cleo.")
+    [told] = agent.judge(verdict(seen["suggestion"], second))
+    assert (told["ok"], told["code"]) == (False, "outdated") and "newer" in told["error"]
+    assert told["suggestion"] == agent.suggestion(s["id"]) and told["suggestion"]["choose"] == ["explanation"]
+    assert agent.entry(entry["id"])["explanation"] == "It fell on Cleo."
+    # one that somebody judged since was not edited, but judged
+    agent.judge(verdict(told["suggestion"], "take_back"))
+    assert agent.judge(verdict(told["suggestion"], second))[0]["code"] == "outdated"  # it waits by now
+    agent.judge(verdict(agent.suggestion(s["id"]), "never"))
+    assert agent.judge(verdict(told["suggestion"], second))[0]["code"] == "judged"
+    # and one whose entry is gone is not shown again to be judged
+    seen = agent.suggestion(s["id"])
+    admin_client.delete(f"{ENTRIES}/{entry['id']}")
+    if second in ("accept", "take_back"):
+        assert agent.judge(verdict(seen, second))[0]["code"] == "gone"

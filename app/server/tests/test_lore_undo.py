@@ -57,6 +57,41 @@ def test_a_clip_struck_out_is_back_after_the_undo(agent, lore_clip):
     assert len(agent.judge(verdict(s, "accept"))[0]["entry"]["clips"]) == 3
 
 
+def test_an_undone_entry_accepted_again_remembers_what_happened_to_its_clips(agent, lore_clip, admin_client):
+    wrong, good, more, joined = (lore_clip(t, "the lamp fell", night=n) for n, t in enumerate("abcd", 1))
+    s = agent.sent(new_lore("gag", "The lamp", *(quoting(c, "the lamp") for c in (wrong, good, more))))
+    [accepted] = agent.judge(verdict(s, "accept"))
+    entry_id = accepted["entry"]["id"]
+    assert admin_client.delete(f"{ENTRIES}/{entry_id}/clips/{wrong}").status_code == 200
+    joins = {"type": "clips", "entry_id": entry_id, "clips": [quoting(joined, "the lamp")]}
+    assert agent.send(joins)[0]["added"] == [joined]
+    before = agent.entry(entry_id)
+
+    result = undo(agent, s["id"])
+    assert result["entry"] is None and result["suggestion"] == s
+    read = agent.read()
+    assert read["entries"] == read["deleted_entries"] == []
+    assert agent.refused(joins)["code"] == "unknown"  # there is no such entry for now
+
+    [again] = agent.judge(verdict(s, "accept"))
+    assert {k: again["entry"][k] for k in ("id", "clips", "removed_clips")} == {
+        k: before[k] for k in ("id", "clips", "removed_clips")}
+    [answer] = agent.send({**joins, "clips": [quoting(wrong, "the lamp")]})
+    assert answer["ok"] is False and answer["dropped"][0]["why"] == "removed"
+
+
+def test_a_clip_left_out_of_an_undone_entry_stays_out_though_it_had_joined_it(agent, clip, lore_clip):
+    joined = lore_clip("b", "the lamp", night=2)
+    s = agent.sent(new_lore("gag", "The lamp", quoting(clip, "the lamp"), words=[WORDS]))
+    entry = agent.judge(verdict(s, "accept"))[0]["entry"]
+    agent.send({"type": "clips", "entry_id": entry["id"], "clips": [quoting(joined, "the lamp")]})
+    undo(agent, s["id"])
+    s = agent.sent(lore_more("extend", s, quoting(joined, "the lamp")))
+    [accepted] = agent.judge(verdict(s, "accept", without_clips=[joined]))
+    assert [c["video_id"] for c in accepted["entry"]["clips"]] == [clip]
+    assert [c["video_id"] for c in accepted["entry"]["removed_clips"]] == [joined]
+
+
 def test_undoing_an_accepted_change_brings_the_old_text_back(agent, entry, clip):
     s = agent.sent(lore_change(entry, quoting(clip, "fell on Bo"), words=[WORDS], explanation="It fell on Bo.",
                                name="Lamps"))
@@ -161,6 +196,72 @@ def test_an_undo_brings_back_what_the_accept_had_covered(agent, entry, clip, lor
     assert agent.suggestion(second["id"]) is None
     assert undo(agent, first["id"])["suggestion"]["state"] == "not_yet"
     assert agent.suggestion(second["id"]) == second
+
+
+def test_what_an_undo_brings_back_does_not_wait_beside_another_one(agent, entry, clip, lore_clip):
+    other = quoting(lore_clip("b", "the lamp"), "the lamp")
+    first = agent.sent(lore_change(entry, quoting(clip, "the lamp"), name="Lamps", explanation="One."))
+    agent.judge(verdict(first, "not_yet"))
+    covered = agent.sent(lore_change(entry, other, name="Lamps"))
+    [accepted] = agent.judge(verdict(agent.suggestion(first["id"]), "accept"))
+    third = agent.sent(lore_change(accepted["entry"], other, explanation="Three."))
+    before = agent.read()
+    [told] = agent.judge(verdict(accepted["suggestion"], "undo"))
+    assert (told["code"], told["waiting_id"]) == ("other_waits", third["id"]) and agent.read() == before
+    agent.judge(verdict(third, "never"))
+    assert undo(agent, first["id"])["ok"]
+    assert [s["id"] for s in agent.read()["suggestions"] if s["state"] == "waiting"] == [covered["id"]]
+
+
+@pytest.mark.parametrize("entry_deleted_too", [False, True])
+def test_a_removal_that_lost_its_ground_does_not_wait_beside_a_later_one_once_it_is_back(
+        agent, entry, clip, add_lore, admin_client, entry_deleted_too):
+    twin = add_lore("fact", "Twin", explanation="The same.")
+    removal = agent.sent(lore_removal(entry, same_as=twin["id"]))
+    admin_client.delete(f"{ENTRIES}/{twin['id']}")
+    assert agent.suggestion(removal["id"]) is None
+    later = agent.sent(lore_change(entry, quoting(clip, "the lamp"), name="Lamps"))
+    deleted = [twin["id"]]
+    if entry_deleted_too:
+        admin_client.delete(f"{ENTRIES}/{entry['id']}")
+        deleted.append(entry["id"])
+    for entry_id in deleted:
+        assert agent.judge({"entry_id": entry_id, "verdict": "take_back"})[0]["ok"]
+    assert [s["id"] for s in agent.read()["suggestions"]] == [later["id"]]
+
+
+def test_a_removal_that_lost_its_ground_waits_again_when_nothing_else_does(agent, entry, add_lore, admin_client):
+    twin = add_lore("fact", "Twin", explanation="The same.")
+    removal = agent.sent(lore_removal(entry, same_as=twin["id"]))
+    admin_client.delete(f"{ENTRIES}/{twin['id']}")
+    agent.judge({"entry_id": twin["id"], "verdict": "take_back"})
+    assert agent.suggestion(removal["id"]) == removal
+
+
+def test_a_change_covered_by_accepting_a_new_entry_waits_again_after_the_undo(agent, clip, lore_clip):
+    new = agent.sent(new_lore("word", "Lamp", quoting(clip, "the lamp"), explanation="One."))
+    entry = agent.judge(verdict(new, "accept"))[0]["entry"]
+    change = agent.sent(lore_change(entry, quoting(lore_clip("b", "the lamp"), "the lamp"), explanation="Two."))
+    undo(agent, new["id"])
+    assert agent.suggestion(change["id"]) is None  # there is no entry to change
+    agent.judge(verdict(new, "accept", parts={"explanation": "Two."}))
+    assert agent.suggestion(change["id"]) is None  # it says so already
+    undo(agent, new["id"])
+    agent.judge(verdict(new, "accept"))
+    assert agent.suggestion(change["id"])["parts"] == {"explanation": "Two."}
+
+
+def test_undoing_a_new_entry_leaves_the_change_that_waits_for_it(agent, clip, lore_clip):
+    new = agent.sent(new_lore("word", "Lamp", quoting(clip, "the lamp"), explanation="One."))
+    entry = agent.judge(verdict(new, "accept"))[0]["entry"]
+    other = quoting(lore_clip("b", "the lamp"), "the lamp")
+    agent.sent(lore_change(entry, other, explanation="Two."))
+    undo(agent, new["id"])
+    [accepted] = agent.judge(verdict(new, "accept", parts={"explanation": "Two."}))  # covers that change
+    later = agent.sent(lore_change(accepted["entry"], other, name="Lamps"))
+    [told] = agent.judge(verdict(accepted["suggestion"], "undo"))
+    assert (told["code"], told["waiting_id"]) == ("other_waits", later["id"])
+    assert agent.suggestion(later["id"]) == later
 
 
 def test_a_judgement_of_somebody_else_is_not_undone(agent, clip):

@@ -8,7 +8,7 @@ import { isWaiting } from './suggestionModel'
 import { btn, faint, link, muted, NEW_COLOR, plainButton, Tag, TypeTag } from './LoreParts'
 import { EntryEditor } from './EntryForm'
 import LoreEntry, { entryAnchor } from './LoreEntry'
-import Proposal from './Proposal'
+import SuggestionInText from './SuggestionInText'
 import { FloatingPlayer, useClipCue } from './LorePlayer'
 
 // A list on the left and what is open on the right, each scrolling by itself; one above the other
@@ -66,15 +66,15 @@ const Contents = ({ page, changeOf, onOpen }) => (
 
 // The lore as text, one Person per page. `page` is the open one's key (null: the first with
 // entries); `target` {id, clips} the entry that was asked for. Both are the caller's, who gets
-// openPage(key) and openEntry(entry, pageKey) calls. `editing` {adding, drafts: {entry id: draft}} is
+// openPage(key) and openEntry(entry, pageKey) calls. `editing` {adding: draft, edits: {entry id: edit}} is
 // too, with `setEditing`, so that nothing is lost while another view or Person is open.
 // What waits stands where it would land. `onReview(id)` opens one among the suggestions, `onOther`
 // the entry or suggestion a note names.
-const LoreView = ({ lore, actions, judging, page: pageKey, target, openPage, openEntry, editing: { adding, drafts }, setEditing, onReview, onOther }) => {
+const LoreView = ({ lore, actions, judging, page: pageKey, target, openPage, openEntry, editing: { adding, edits }, setEditing, onReview, onOther }) => {
   const player = useClipCue()
   const [query, setQuery] = React.useState('')
   const setAdding = (draft) => setEditing((all) => ({ ...all, adding: draft }))
-  const setDraft = (id, draft) => setEditing((all) => ({ ...all, drafts: { ...all.drafts, [id]: draft } }))
+  const setEdit = (id, edit) => setEditing((all) => ({ ...all, edits: { ...all.edits, [id]: edit } }))
 
   const waiting = lore.suggestions.filter(isWaiting)
   const changeOf = (entry) => waiting.find((s) => s.current?.id === entry.id)
@@ -100,8 +100,8 @@ const LoreView = ({ lore, actions, judging, page: pageKey, target, openPage, ope
     return entry
   }
 
-  const proposal = (s) =>
-    s && <Proposal key={s.id} s={s} one={judging.of(s)} onSeen={judging.open} persons={lore.persons} player={player} marked={target?.id === s.id} onReview={onReview} onOther={onOther} />
+  const inText = (s) =>
+    s && <SuggestionInText key={s.id} s={s} controls={judging.controlsOf(s)} onSeen={judging.open} persons={lore.persons} player={player} marked={target?.id === s.id} onReview={onReview} onOther={onOther} />
 
   return (
     <>
@@ -148,13 +148,13 @@ const LoreView = ({ lore, actions, judging, page: pageKey, target, openPage, ope
                 <LoreEntry
                   key={e.id} entry={e} persons={lore.persons} player={player} actions={actions}
                   target={target?.id === e.id ? target : null}
-                  draft={drafts[e.id]} setDraft={(d) => setDraft(e.id, d)}
+                  kept={edits[e.id]} setEdit={(edit) => setEdit(e.id, edit)}
                   onSaved={(saved) => !isAbout(open.key)(saved) && goTo(saved, homeOf(saved))}
                 >
-                  {proposal(changeOf(e))}
+                  {inText(changeOf(e))}
                 </LoreEntry>
               ))}
-              {s.waiting.map(proposal)}
+              {s.waiting.map(inText)}
             </Box>
           ))}
           {!open.entries.length && !open.waits && <Typography sx={{ color: faint, fontSize: 15, mt: 2 }}>No lore here yet.</Typography>}

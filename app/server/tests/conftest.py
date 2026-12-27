@@ -394,12 +394,13 @@ def cite(app):
 
 @pytest.fixture
 def cite_words(app):
-    """cite_words(entry, text, **fields): the entry rests on a human's words."""
+    """cite_words(entry, text, origin, **fields): the entry rests on a human's words."""
     def _cite(entry, text, **fields):
         from fireshare import db
         from fireshare.group_lore import service
         with app.app_context():
-            service.add_words(service.get_entry(entry["id"]), text, **fields)
+            service.add_words(service.get_entry(entry["id"]), {
+                "text": text, "compilation": None, "written_at": None, "video_id": None, **fields})
             db.session.commit()
     return _cite
 

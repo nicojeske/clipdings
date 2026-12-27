@@ -11,16 +11,18 @@ from sqlalchemy import event, select, update
 from sqlalchemy.orm import backref
 
 from .. import db
-from ..clock import utcnow
+from ..clock import iso, utcnow
 from ..models import User
 from ..persons import Person
 
 PERSON, FACT, GAG, WORD = KINDS = ('person', 'fact', 'gag', 'word')  # in the order readers get them
 SPEECH, TITLE, SUMMARY = SOURCES = ('speech', 'title', 'summary')  # where a citation's quote is from
 HAND, SUGGESTION = 'hand', 'suggestion'  # how an entry began, and how it was deleted
+UNDONE = 'undone'  # `deleted` of an entry whose accept was undone, as if it had never been there
 BRIEF, REVIEW_NOTE, CAPTION = ORIGINS = ('brief', 'review_note', 'caption')  # where a human's words are from
 
 NEW, CHANGE, REMOVAL = 'new', 'change', 'removal'  # what a suggestion proposes
+EXTEND, CLIPS = 'extend', 'clips'  # further items of a run, beside RETURN: more for one that waits, Clips for a gag
 # States of a suggestion. COVERED: a hand edit already said all of it, so it disappeared.
 WAITING, ACCEPTED, NOT_YET, NEVER, COVERED = 'waiting', 'accepted', 'not_yet', 'never', 'covered'
 # What can happen to a suggestion -> its state afterwards.
@@ -39,8 +41,8 @@ entry_person = db.Table(
 
 
 class LoreEntry(db.Model):
-    """A deleted entry keeps its row with all that hangs on it (`deleted`: by HAND, or by
-    accepting a SUGGESTION), so it can be brought back; readers never see it (`service.get_entry`)."""
+    """A deleted entry keeps its row with all that hangs on it (`deleted`: by HAND, by accepting a
+    SUGGESTION, or UNDONE), so it can be brought back; readers never see it (`service.get_entry`)."""
     __tablename__ = 'lore_entry'
 
     id = db.Column(db.String(32), primary_key=True, default=new_id)
@@ -53,7 +55,7 @@ class LoreEntry(db.Model):
     changed_at = db.Column(db.DateTime, nullable=False, default=utcnow)
     changed_by_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='SET NULL'), nullable=True)
 
-    deleted = db.Column(db.String(16), nullable=True)  # None | HAND | SUGGESTION
+    deleted = db.Column(db.String(16), nullable=True)  # None | HAND | SUGGESTION | UNDONE
     deleted_at = db.Column(db.DateTime, nullable=True)
     deleted_by_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='SET NULL'), nullable=True)
 
@@ -90,30 +92,46 @@ class RemovedLoreClip(db.Model):
     removed_by = db.relationship(User, backref=backref('lore_clips_removed'))
 
 
-class LoreWords(db.Model):
-    """A human's words an entry rests on, and where they come from."""
-    __tablename__ = 'lore_words'
+class HumanWords:
+    """A human's words and where they come from."""
+    FIELDS = ('text', 'origin', 'compilation', 'written_at', 'video_id')
 
-    id = db.Column(db.Integer, primary_key=True)
-    entry_id = db.Column(db.String(32), db.ForeignKey('lore_entry.id', ondelete='CASCADE'), nullable=False, index=True)
     text = db.Column(db.Text, nullable=False)
     origin = db.Column(db.String(16), nullable=False)  # brief | review_note | caption
     compilation = db.Column(db.String(200), nullable=True)  # which Highlight Compilation they were written for
     written_at = db.Column(db.DateTime, nullable=True)  # naive UTC
     video_id = db.Column(db.String(32), nullable=True, index=True)  # the Clip they are about
+
+    def fields(self):
+        return {f: getattr(self, f) for f in self.FIELDS}
+
+    def json(self):
+        return {**self.fields(), 'written_at': iso(self.written_at)}
+
+    def are(self, words):
+        """Whether `words` (fields) are these, whatever Clip they are linked to: a link can be gone."""
+        return {**self.fields(), 'video_id': None} == {**words, 'video_id': None}
+
+
+class LoreWords(HumanWords, db.Model):
+    """Words an entry rests on."""
+    __tablename__ = 'lore_words'
+
+    id = db.Column(db.Integer, primary_key=True)
+    entry_id = db.Column(db.String(32), db.ForeignKey('lore_entry.id', ondelete='CASCADE'), nullable=False, index=True)
     suggestion_id = db.Column(db.String(32), nullable=True)  # the accepted suggestion that brought them
 
 
 class LoreSuggestion(db.Model):
-    """A proposal to add, change or remove one entry, as the agent sent and extended it. Judging
-    never changes what it proposes. `state` is always STATE_AFTER the last of `judgements`."""
+    """What an agent suggests: to add, change or remove one entry, as it sent and extended it.
+    Judging never changes that. `state` is always STATE_AFTER the last of `judgements`."""
     __tablename__ = 'lore_suggestion'
 
     id = db.Column(db.String(32), primary_key=True, default=new_id)
     type = db.Column(db.String(16), nullable=False)  # NEW | CHANGE | REMOVAL
     state = db.Column(db.String(16), nullable=False, default=WAITING, index=True)
     # The entry it changes or removes; for a new one the entry it became, kept when that is
-    # undone, so that accepting it again gives the same id.
+    # undone, so that accepting it again brings that one back.
     entry_id = db.Column(db.String(32), nullable=True, index=True)
     same_as_id = db.Column(db.String(32), nullable=True)  # a removal: the entry that says the same
     parts = db.Column(db.JSON, nullable=False, default=dict)  # all of a new entry, or those a change changes
@@ -141,18 +159,13 @@ class LoreSuggestionClip(db.Model):
     struck = db.Column(db.Boolean, nullable=False, default=False)  # accepted without this Clip
 
 
-class LoreSuggestionWords(db.Model):
-    """A human's words a suggestion rests on, as in LoreWords."""
+class LoreSuggestionWords(HumanWords, db.Model):
+    """Words a suggestion rests on."""
     __tablename__ = 'lore_suggestion_words'
 
     id = db.Column(db.Integer, primary_key=True)
     suggestion_id = db.Column(db.String(32), db.ForeignKey('lore_suggestion.id', ondelete='CASCADE'), nullable=False,
                               index=True)
-    text = db.Column(db.Text, nullable=False)
-    origin = db.Column(db.String(16), nullable=False)
-    compilation = db.Column(db.String(200), nullable=True)
-    written_at = db.Column(db.DateTime, nullable=True)
-    video_id = db.Column(db.String(32), nullable=True, index=True)
     new = db.Column(db.Boolean, nullable=False, default=False)
 
 

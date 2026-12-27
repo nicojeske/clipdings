@@ -10,10 +10,14 @@ from .. import db
 from ..clock import as_utc, utcnow
 from . import service, suggestions
 from .evidence import Library, nights_of, reviewed_at
-from .models import (ACCEPTED, CHANGE, GAG, HAND, NEVER, NEW, NOT_YET, ORIGINS, REMOVAL, RETURN, SOURCES, SPEECH,
-                     SUMMARY, WAITING, LoreEntry, LoreRun, LoreSuggestion, LoreSuggestionClip, LoreSuggestionWords)
+from .models import (ACCEPTED, CHANGE, CLIPS, EXTEND, GAG, HAND, NEVER, NEW, NOT_YET, ORIGINS, REMOVAL, RETURN, SOURCES,
+                     SUMMARY, WAITING, HumanWords, LoreEntry, LoreRun, LoreSuggestion, LoreSuggestionClip,
+                     LoreSuggestionWords)
 from .suggestions import Refused, as_set
 
+ENTRY = 'entry'  # the state of an overlap that is one
+TO_DO_WITH = {ENTRY: 'change {}', WAITING: 'extend {}', NOT_YET: 'return {} once there is new evidence',
+              NEVER: 'drop it, like {}'}  # when an item says the same as something in that state
 GAG_NIGHTS = 3
 MAX_ITEMS = 500
 MAX_RUN = 64
@@ -24,9 +28,15 @@ def _form(message):
 
 
 def _text(value, name):
-    if not isinstance(value, str) or not value.strip():
+    if value is None or isinstance(value, str) and not value.strip():
+        raise _form(f'{name} is required.')
+    if not isinstance(value, str):
         raise _form(f'{name} must be a text.')
     return value.strip()
+
+
+def _names(overlaps):
+    return ', '.join(f'"{o["name"]}"' for o in overlaps)
 
 
 def _list(value, name):
@@ -79,8 +89,8 @@ class Evidence:
 
     def must_hold(self):
         if not self.clips and not self.words:
-            raise Refused('no_evidence', 'Nothing it cites holds: it needs a quote that is in its clip'
-                                         f"{'' if self.gag else ', or'} a human's words.", dropped=self.dropped)
+            raise Refused('no_evidence', "Nothing it cites holds: it needs a quote that is in its clip, or a human's "
+                                         'words.', dropped=self.dropped)
 
     def later_than(self, moment):
         """(the Clips reviewed or skipped after `moment`, the words written after it)."""
@@ -103,9 +113,9 @@ class Evidence:
         return 'removed' if video_id in self.removed else None
 
     def _words(self, raw):
-        _only(raw, ('text', 'origin', 'compilation', 'written_at', 'video_id'), "a human's words")
-        words = {'text': _text(raw.get('text'), 'text'), 'origin': raw.get('origin'), 'compilation': None,
-                 'written_at': None, 'video_id': None}
+        _only(raw, HumanWords.FIELDS, "a human's words")
+        words = {**dict.fromkeys(HumanWords.FIELDS), 'text': _text(raw.get('text'), 'text'),
+                 'origin': raw.get('origin')}
         if words['origin'] not in ORIGINS:
             raise _form(f"origin must be one of {', '.join(ORIGINS)}.")
         if raw.get('compilation') is not None:
@@ -138,9 +148,9 @@ class Send:
     def __init__(self, items, user):
         self.library, self.user = Library(), user
         # Only this send changes them from here on, and it changes these very objects.
-        self.entries = [(e, 'entry') for e in service.all_entries()] \
+        self.entries = [(e, ENTRY) for e in service.all_entries()] \
             + [(e, NEVER) for e in service.all_entries(deleted=HAND)]
-        self.suggestions = [s for s in suggestions.all_suggestions() if s.state != ACCEPTED]
+        self.suggestions = suggestions.all_suggestions()
         self.refs = {i['ref']: None for i in items if isinstance(i.get('ref'), str)}  # -> the suggestion it became
         self.sent = set()  # ids of the suggestions that are new in this send
         self.named_ahead = {}  # {ref: {id of an earlier item that names it: why they differ}}
@@ -154,8 +164,8 @@ class Send:
         try:
             if ref is not None and (not isinstance(ref, str) or self.refs.get(ref)):
                 raise _form('ref must be a text that no other item of the send has.')
-            handlers = {NEW: self._new, CHANGE: self._change, REMOVAL: self._removal, 'extend': self._extend,
-                        RETURN: self._return, 'clips': self._clips}
+            handlers = {NEW: self._new, CHANGE: self._change, REMOVAL: self._removal, EXTEND: self._extend,
+                        RETURN: self._return, CLIPS: self._clips}
             handler = handlers.get(item['type']) if isinstance(item.get('type'), str) else None
             if handler is None:
                 raise _form(f"type must be one of {', '.join(handlers)}.")
@@ -168,6 +178,7 @@ class Send:
     def _new(self, item, ref):
         _only(item, ('type', 'parts', 'reason', 'clips', 'words', 'differs_from'), 'a new suggestion')
         parts = service.parse_parts(_parts(item))
+        self._must_be_another(NEW, None, lambda s: _same_parts(s.parts, parts))
         reason = _text(item.get('reason'), 'reason')
         evidence = Evidence(item, self.library, parts['kind'] == GAG)
         evidence.must_hold()
@@ -184,7 +195,7 @@ class Send:
         entry = self._entry_to_judge(item)
         now = service.parts_of(entry)
         parts, whole = _changed_parts(_parts(item), now)
-        self._must_be_another(entry, CHANGE, parts)
+        self._must_be_another(CHANGE, entry.id, lambda s: _same_parts(s.parts, parts))
         reason = _text(item.get('reason'), 'reason')
         evidence = Evidence(item, self.library, whole['kind'] == GAG, _removed_from(entry))
         evidence.must_hold()
@@ -197,7 +208,6 @@ class Send:
     def _removal(self, item, ref):
         _only(item, ('type', 'entry_id', 'entry_version', 'reason', 'same_as', 'clips', 'words'), 'a removal')
         entry = self._entry_to_judge(item)
-        self._must_be_another(entry, REMOVAL, {})
         reason, same_as = _text(item.get('reason'), 'reason'), item.get('same_as')
         if same_as is not None:
             if same_as == entry.id:
@@ -207,6 +217,7 @@ class Send:
         evidence = Evidence(item, self.library)
         if same_as is None:
             evidence.must_hold()
+        self._must_be_another(REMOVAL, entry.id, lambda s: _same_ground(s, same_as))
         return self._add(LoreSuggestion(type=REMOVAL, entry_id=entry.id, same_as_id=same_as, parts={}, old={},
                                         reason=reason, differs={}, sent_at=utcnow()), evidence, ref, {})
 
@@ -234,6 +245,7 @@ class Send:
                                              'the dismissal, or with words written after it.', dropped=evidence.dropped)
         if state == WAITING and not more and (parts, reason) == (s.parts, s.reason):
             raise Refused('no_change', 'This adds nothing to the suggestion.', dropped=evidence.dropped)
+        self._must_not_become(s, parts)
         shown_in = {v for v, cs in cited.items() if any(c['source'] != SUMMARY for c in cs)} | set(evidence.clips)
         if s.type == NEW and kind == GAG:
             evidence.must_show_nights(shown_in, [*s.words, *evidence.words])
@@ -246,7 +258,7 @@ class Send:
         if state == NOT_YET:
             for cited_before in (*s.clips, *s.words):
                 cited_before.new = False
-            suggestions.note(s, RETURN, self.user)
+            suggestions.record_judgement(s, RETURN, self.user)
         self._cite(s, evidence, *later)
         db.session.flush()
         self._taken(s, ref, ahead)
@@ -335,19 +347,31 @@ class Send:
             raise Refused('outdated', 'The entry was edited since it was read.')
         return entry
 
-    def _must_be_another(self, entry, kind, parts):
-        """Refuse the very change that was dismissed before, or a second removal of an entry."""
-        for s in self.suggestions:
-            if s.entry_id == entry.id and s.type == kind and s.state in (NOT_YET, NEVER) \
-                    and _same_parts(s.parts, parts):
-                raise Refused(s.state, 'This was dismissed as "never".' if s.state == NEVER else
-                              'This was dismissed as "not yet". Return that suggestion once there is new evidence.',
-                              suggestion_id=s.id)
+    def _must_be_another(self, type, entry_id, same, own=None, but=None):
+        """Refuse what was dismissed before: a suggestion of the same type, for the same entry, of
+        which `same(suggestion)` is true. For a new entry also one that waits or was accepted. `own`:
+        the one an item adds to; `but`: a state in which another one is no reason."""
+        repeats = [s for s in self.suggestions if s is not own and s.type == type and entry_id in (None, s.entry_id)
+                   and same(s)]
+        for state in (NEVER, NOT_YET, *((WAITING, ACCEPTED) if type == NEW else ())):
+            for s in repeats:
+                if s.state == state != but:
+                    _refuse_repeat(s)
+
+    def _must_not_become(self, s, parts):
+        """Refuse more for a suggestion that makes it repeat another one. One that returns must not
+        do so even with the parts it had, except of another "not yet": one of the two may return."""
+        changed = not _same_parts(parts, s.parts)
+        if changed or s.state == NOT_YET:
+            def same(other):
+                return _same_ground(other, s.same_as_id) if s.type == REMOVAL else _same_parts(other.parts, parts)
+            self._must_be_another(s.type, s.entry_id if s.type != NEW else None, same, s, None if changed else NOT_YET)
 
     def _add(self, suggestion, evidence, ref, ahead):
         db.session.add(suggestion)
         self._cite(suggestion, evidence)
         db.session.flush()
+        suggestions.enter(suggestion, WAITING)
         self.suggestions.append(suggestion)
         self.sent.add(suggestion.id)
         self._taken(suggestion, ref, ahead)
@@ -387,7 +411,8 @@ class Send:
         # A suggestion that was named may have become an entry since.
         named = {*named, *(s.entry_id for s in map(suggestions.get, named) if s is not None and s.type == NEW)}
         overlaps = []
-        for other, state in [*self.entries, *((s, s.state) for s in self.suggestions if s.type != REMOVAL)]:
+        for other, state in [*self.entries, *((s, s.state) for s in self.suggestions
+                                                  if s.type != REMOVAL and s.state != ACCEPTED)]:
             is_entry = isinstance(other, LoreEntry)
             if other.id in named or other is own or (own is not None and not is_entry and own.id in other.differs):
                 continue
@@ -397,9 +422,10 @@ class Send:
             if shared or (clips and 2 * len(clips) >= len(video_ids)):
                 overlaps.append(self._overlap(other, is_entry, state, shared, clips))
         if overlaps:
-            names = ', '.join(f'"{o["name"]}"' for o in overlaps)
-            raise Refused('overlap', f'It shares a spelling or half of its clips with {names}. Is it the same? Then '
-                                     'extend or change that one. If not, say in differs_from why.',
+            named = {state: _names([o for o in overlaps if o['state'] == state]) for state in TO_DO_WITH}
+            to_do = ', or '.join(TO_DO_WITH[state].format(names) for state, names in named.items() if names)
+            raise Refused('overlap', f'It shares a spelling or half of its clips with {_names(overlaps)}. Is it the '
+                                     f'same? Then {to_do}. If not, say in differs_from why.',
                           overlaps=overlaps, dropped=evidence.dropped)
 
     def _overlap(self, other, is_entry, state, spellings, clips):
@@ -446,6 +472,33 @@ def _same_parts(one, other):
     return {p: as_set(v) for p, v in one.items()} == {p: as_set(v) for p, v in other.items()}
 
 
+def _same_ground(removal, same_as):
+    """Whether `removal` had this reason to remove its entry: the same other entry that says it too,
+    or (None) that it is contradicted, by whatever."""
+    return removal.same_as_id == same_as
+
+
+def _refuse_repeat(s):
+    """Refuse an item that only repeats the suggestion `s`, unless the entry it became was removed
+    by accepting another one."""
+    name = suggestions.kind_and_name(s)['name']
+    if s.state == NEVER:
+        raise Refused(NEVER, f'"{name}" was dismissed as "never" and stays away.', suggestion_id=s.id)
+    if s.state == NOT_YET:
+        raise Refused(NOT_YET, f'"{name}" was dismissed as "not yet". Return that suggestion once there is new '
+                               'evidence.', suggestion_id=s.id)
+    if s.state == WAITING:
+        raise Refused(WAITING, f'"{name}" waits already with the same parts. Extend that suggestion if you have more '
+                               'evidence.', suggestion_id=s.id)
+    entry = service.get_entry(s.entry_id, deleted=True)
+    if entry is not None and entry.deleted is None:
+        raise Refused(ACCEPTED, f'This was accepted and is the entry "{entry.name}". Suggest a change of it if you '
+                                'have more.', suggestion_id=s.id, entry_id=entry.id)
+    if entry is not None and entry.deleted == HAND:
+        raise Refused(NEVER, f'This was accepted, but an admin deleted the entry "{entry.name}" since, which counts as '
+                             '"never".', suggestion_id=s.id, entry_id=entry.id)
+
+
 def _removed_from(entry):
     """The Clips that must not come back to this entry, because an admin removed them from the gag."""
     return {r.video_id for r in entry.removed_clips}
@@ -463,13 +516,12 @@ def _added(parts, old):
 
 def _said_already(suggestion, words):
     """The row of these words of a human, when the suggestion has them; else None."""
-    return next((w for w in suggestion.words if (w.text, w.origin, w.compilation, w.written_at) ==
-                 (words['text'], words['origin'], words['compilation'], words['written_at'])), None)
+    return next((w for w in suggestion.words if w.are(words)), None)
 
 
 def _in_order(citations):
     """Speech by time, then titles, then summaries."""
-    return sorted(citations, key=lambda c: ((SPEECH, 'title', SUMMARY).index(c['source']), c['time'] or 0))
+    return sorted(citations, key=lambda c: (SOURCES.index(c['source']), c['time'] or 0))
 
 
 def _without(ids, answer):

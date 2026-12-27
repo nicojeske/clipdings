@@ -143,3 +143,18 @@ def test_the_page_of_a_clip_shows_no_deleted_entry(agent, lore_clip, admin_clien
     else:
         agent.judge(verdict(agent.sent(lore_removal(entry, quoting(clip, "the lamp"))), "accept"))
     assert shown() == ([], [])
+
+
+def test_an_admin_reads_which_clip_a_humans_words_are_about(agent, lore_clip, admin_client):
+    about = lore_clip("At the lake", "nothing to quote", night=3)
+    words = [{"text": "She means the lake.", "origin": "review_note", "video_id": about}, {"text": "So we say.", "origin": "brief"}]
+    s = agent.sent(new_lore("word", "Lake", words=words))
+    [accepted] = agent.judge(verdict(s, "accept"))
+    for read in (s, accepted["suggestion"], agent.entry(accepted["entry"]["id"])):
+        [linked, alone] = read["words"]
+        assert (linked["clip"]["video_id"], linked["clip"]["title"], linked["clip"]["night"]) == (about, "At the lake", "2026-05-03")
+        assert alone["clip"] is None and read["clips"] == []
+    [library] = admin_client.get("/api/library/group-lore").get_json()["entries"]
+    assert [set(w) for w in library["words"]] == [{"text", "origin", "compilation", "written_at", "video_id"}] * 2
+    assert admin_client.delete(f"/api/video/delete/{about}").status_code == 200
+    assert agent.suggestion(s["id"])["words"][0]["clip"] is None

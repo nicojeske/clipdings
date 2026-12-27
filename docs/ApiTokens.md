@@ -645,7 +645,7 @@ An **entry**:
              "added_at": null, "new": false,
              "citations": [{"time": 4.0, "quote": "the lamp again", "source": "speech"}]}],
   "words": [{"text": "The lamp is a running gag.", "origin": "brief", "compilation": "May reel",
-             "written_at": "2026-05-09T18:00:00+00:00", "video_id": null}],
+             "written_at": "2026-05-09T18:00:00+00:00", "video_id": null, "clip": null}],
   "began": "suggestion", "last_change": {"at": "2026-05-10T18:00:00+00:00", "by": null},
   "removed_clips": [{"video_id": "3d4e5f", "title": "Quiet round", "removed_at": "2026-05-11T18:00:00+00:00", "removed_by": null}]
 }
@@ -658,6 +658,8 @@ An **entry**:
 * `added_at` is `null` for a clip that was there when the entry was accepted, else when the agent
   added it. `new`: no admin has looked at it yet. `trim` is `{"start", "end"}` for a trimmed clip;
   citations keep the seconds of the whole clip.
+* `clip` of a human's words is the clip they are about (`video_id`), with `title`, `recorded_at`,
+  `uploaded_at`, `night` and `trim`, or `null`.
 * `removed_clips`: an admin said that these don't show the gag. They can't be cited for it again.
 * `by`, `removed_by` and `dismissed_by` are always
   `{"username", "display_name", "name", "avatar_url"}`, or `null` once the account is gone.
@@ -818,6 +820,19 @@ either (see `no_new_evidence`).
 decides: join the two, or say in `differs_from` why they are two. The admin reads that answer. For
 a change only the spellings it adds count, and its own entry is no overlap.
 
+**Repeats.** What was sent before doesn't come back as another suggestion, whatever `differs_from`
+says:
+
+* A new entry with the very same `parts` as a suggestion that waits or was dismissed, or that was
+  accepted and whose entry still stands or was deleted by hand.
+* A change with the very same `parts` as a dismissed one of the same entry.
+* A removal for the same reason as a dismissed one of the same entry. There are two kinds of reason:
+  the entry that says the same (`same_as`; each other entry is another reason), and, without
+  `same_as`, that the entry is contradicted, whatever is cited for it.
+
+An `extend` or `return` can't turn a suggestion into such a repeat either. After "not yet" the way
+is `return`, with later evidence.
+
 The codes of a refused item. Each has an `error` in words beside it:
 
 | `code` | Meaning | What to do |
@@ -826,10 +841,10 @@ The codes of a refused item. Each has an `error` in words beside it:
 | `no_evidence` | Nothing it cites holds. | See `dropped`. |
 | `nights` | A new gag needs clips from 3 Gaming nights by speech or title, or a human's words. `nights` is how many it has. | Leave it until there are more. |
 | `overlap` | `overlaps`: `[{"of": "entry" \| "suggestion", "id", "kind", "name", "state", "spellings", "clips"}]`: what they share. `state` is `entry`, `waiting`, `not_yet` or `never` (an entry deleted by hand is `never`). For another item of this send there is its `ref`; in a trial its `id` is `null`. | Join it, or explain it in `differs_from`. |
-| `waiting` | A suggestion waits for this entry already (`suggestion_id`), or the "not yet" to return waits again. | Extend that one. |
-| `not_yet` | This was dismissed as "not yet" (`suggestion_id`, for a change or removal sent again). | Return it when there is later evidence. |
-| `never` | This was dismissed as "never", or its entry was deleted by hand. | Drop it. |
-| `accepted` | The suggestion to extend or return was accepted. | Change its entry, or add clips to it. |
+| `waiting` | A suggestion waits for this entry already, or one for a new entry with the same parts (`suggestion_id`), or the "not yet" to return waits again. | Extend that one. |
+| `not_yet` | This was dismissed as "not yet"; `suggestion_id` is that suggestion when it was sent anew. | Return it when there is later evidence. |
+| `never` | This was dismissed as "never" (`suggestion_id`, as above), or its entry was deleted by hand (`entry_id`, when it was sent as a new one). | Drop it. |
+| `accepted` | The suggestion to extend or return was accepted, or a new one repeats one that is an entry by now (`suggestion_id`, `entry_id`). | Change its entry, or add clips to it. |
 | `no_new_evidence` | A "not yet" returns only with a clip that was reviewed or skipped after the dismissal, or with words written after it. | Wait. |
 | `outdated` | The entry or suggestion changed since it was read. | Read again. |
 | `no_change` | The entry, suggestion or gag has all of this already. | Drop it. |
@@ -881,11 +896,11 @@ a refused one changes nothing:
 | `code` | Meaning |
 | --- | --- |
 | `judged` | Somebody was faster: `error` says who did what and when. |
-| `outdated` | The suggestion or its entry changed since. `suggestion` is the newer version: show it, then judge that `version`. |
+| `outdated` | The suggestion or its entry changed since, also of a dismissed one. `suggestion` is the newer version: show it, then judge that `version`. |
 | `waiting` | `take_back` of a suggestion that waits already. |
 | `choice_needed` | `parts` names the parts that were edited meanwhile: send `choose`. |
-| `gone` | The entry was deleted, or the entry says all of it by now: nothing is left to judge. |
-| `other_waits` | It can't wait again, because another suggestion (`waiting_id`) waits for the same entry. |
+| `gone` | The entry was deleted, or the entry says all of it by now: nothing is left to judge. Also for `take_back` and `undo` when it can't wait again, because its clips were deleted and it cites no words. |
+| `other_waits` | It can't wait again, because another suggestion (`waiting_id`) waits for the same entry. Also for an `undo` that would bring back a third one, which the accept had made disappear. |
 | `entry_changed` | `undo`: somebody edited or deleted the entry since, and undoing would overwrite that. |
 | `nothing_to_undo` | Nobody judged it since the agent sent or returned it. |
 | `form`, `unknown` | As for a send. |
@@ -893,7 +908,8 @@ a refused one changes nothing:
 **Undo** takes the `version` that came back with the judgement. It works as long as nobody judged
 the suggestion since; new clips in the gag or a changed text elsewhere don't matter. An accepted
 new entry is gone again without counting as "never", an accepted change or removal gets the old
-text back, and the suggestion is what it was before: waiting or dismissed. Undoing again goes one
+text back, and the suggestion is what it was before: waiting or dismissed. Accepted again, a new
+entry has the same id, the clips that had joined it and the ones an admin had removed from it. Undoing again goes one
 judgement further back.
 
 **An entry deleted by hand** comes back with `{"entry_id": "5f0c...", "verdict": "take_back"}`.

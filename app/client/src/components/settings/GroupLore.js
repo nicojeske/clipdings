@@ -7,7 +7,7 @@ import LoreView from '../lore/LoreView'
 import SuggestionsView from '../lore/SuggestionsView'
 import { homeOf } from '../lore/loreModel'
 import { useKeys } from '../lore/loreKeys'
-import { faint, Key } from '../lore/LoreParts'
+import { faint, Key, Saving } from '../lore/LoreParts'
 import { isDismissed, isWaiting, landing } from '../lore/suggestionModel'
 import { useGroupLore } from '../lore/useGroupLore'
 import { useJudging } from '../lore/useJudging'
@@ -24,7 +24,7 @@ const GroupLore = () => {
   const [page, setPage] = React.useState(null)
   const [target, setTarget] = React.useState(null)
   const [suggestion, setSuggestion] = React.useState(null) // id of the open one, or the one a link asked for
-  const [editing, setEditing] = React.useState({ adding: null, drafts: {} })
+  const [editing, setEditing] = React.useState({ adding: null, edits: {} })
   const count = useWaitingCount(true)
   const lastError = React.useRef(null) // still there while the message fades out
   if (error) lastError.current = error
@@ -98,6 +98,7 @@ const GroupLore = () => {
             <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>Undo &quot;{judging.lastDone}&quot;</Box><Key>U</Key>
           </Button>
         )}
+        <Box data-testid="saving" data-on={judging.isSaving} sx={{ width: 16, color: faint }}><Saving on={judging.isSaving} /></Box>
         <Typography sx={{ fontSize: 12, color: faint, ml: { sm: 'auto' } }}>Every reader gets {lore.noteLength.toLocaleString('en-US')} characters of lore</Typography>
       </Box>
       {message && (

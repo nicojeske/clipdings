@@ -174,3 +174,50 @@ def test_nothing_returns_beside_another_waiting_one(agent, add_lore, clip, lore_
     new = lore_clip("later", "flunk again", reviewed=ago(minutes=-1))
     answer = agent.refused(lore_more("return", agent.suggestion(first["id"]), quoting(new, "flunk")))
     assert (answer["code"], answer["suggestion_id"]) == ("waiting", other["id"])
+
+
+@pytest.mark.parametrize("how", ["not_yet", "never"])
+def test_an_extension_does_not_bring_a_dismissed_text_back(agent, add_lore, clip, lore_clip, how):
+    entry = agent.entry(add_lore("fact", "The lamp", explanation="Old.")["id"])
+    dismissed = agent.sent(lore_change(entry, quoting(clip, "the flunk"), name="Lamps"))
+    agent.judge(verdict(dismissed, how))
+    other = agent.sent(lore_change(entry, quoting(lore_clip("b", "the flunk"), "flunk"), name="Lampions"))
+    answer = agent.refused(lore_more("extend", other, parts={"name": "Lamps"}))
+    assert (answer["code"], answer["suggestion_id"]) == (how, dismissed["id"])
+    assert agent.sent(lore_more("extend", other, parts={"name": "Lamps", "explanation": "New."}))  # another change
+
+
+def test_an_extension_or_a_return_does_not_bring_a_never_new_entry_back(agent, word, lore_clip):
+    never = agent.sent(new_lore("fact", "Flo", words=[WORDS]))
+    agent.judge(verdict(never, "never"))
+    parts = never["parts"]
+    answer = agent.refused(lore_more("extend", word, parts=parts))
+    assert (answer["code"], answer["suggestion_id"]) == ("never", never["id"])
+    agent.judge(verdict(word, "not_yet"))
+    new = quoting(lore_clip("later", "flunk again", reviewed=ago(minutes=-1)), "flunk")
+    word = agent.suggestion(word["id"])
+    answer = agent.refused(lore_more("return", word, new, parts=parts))
+    assert (answer["code"], answer["suggestion_id"]) == ("never", never["id"])
+    assert agent.sent(lore_more("return", word, new))
+
+
+def test_an_extension_does_not_repeat_another_waiting_one_or_an_entry(agent, word):
+    for how, code in ((None, "waiting"), ("accept", "accepted")):
+        other = agent.sent(new_lore("fact", f"Flo {code}", words=[WORDS]))
+        if how:
+            agent.judge(verdict(other, how))
+        answer = agent.refused(lore_more("extend", word, parts=other["parts"]))
+        assert (answer["code"], answer["suggestion_id"]) == (code, other["id"])
+
+
+def test_of_two_that_say_the_same_the_not_yet_returns_unless_the_other_is_a_never(agent, lore_clip, person, admin_client):
+    ana = person("Ana")
+    one, two = (agent.sent(new_lore("fact", "Flo", words=[WORDS], person_ids=ids)) for ids in ([], [ana["id"]]))
+    agent.judge(verdict(one, "not_yet"), verdict(two, "not_yet"))
+    admin_client.delete(f"/api/admin/persons/{ana['tag']}")  # now nothing tells them apart
+    back = lore_more("return", agent.suggestion(one["id"]),
+                     quoting(lore_clip("later", "flunk", reviewed=ago(minutes=-1)), "flunk"))
+    agent.judge(verdict(agent.suggestion(two["id"]), "never"))
+    assert agent.refused(back)["suggestion_id"] == two["id"]
+    agent.judge(verdict(agent.suggestion(two["id"]), "not_yet"))
+    assert agent.sent(back)

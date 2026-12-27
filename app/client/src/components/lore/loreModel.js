@@ -76,10 +76,33 @@ export const partsOf = ({ kind, name, explanation, spellings, misheard, persons 
   kind, name, explanation, spellings, misheard, person_ids: persons.map((p) => p.id).sort((a, b) => a - b),
 })
 
+const differing = (now, before) => Object.fromEntries(Object.entries(now).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(before[k])))
+
 // Only the parts the draft changes: another admin may have changed the others meanwhile.
-export const changedParts = (entry, draft) => {
-  const before = partsOf(entry)
-  return Object.fromEntries(Object.entries(partsOf(draft)).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(before[k])))
+export const changedParts = (entry, draft) => differing(partsOf(draft), partsOf(entry))
+
+// The same as a draft has them.
+const changedDraft = (entry, draft) => {
+  const parts = changedParts(entry, draft)
+  return Object.fromEntries(Object.entries(draft).filter(([k]) => (k === 'persons' ? 'person_ids' : k) in parts))
+}
+
+// ---- an entry that somebody else edits too ----
+
+// An edit: {base, draft, newer}
+//   base   the entry the draft was written on; its version is the one that is saved on
+//   draft  the form
+//   newer  once a newer entry took the place of the one that was open, the parts whose new text
+//          the draft hides, else null
+export const newEdit = (entry) => ({ base: entry, draft: draftOf(entry), newer: null })
+
+// The edit on the entry as it is now: what the admin wrote stays, the other parts follow.
+export const editOn = (entry, edit) => {
+  if (edit.base.version === entry.version) return edit
+  const [now, own] = [draftOf(entry), Object.keys(changedDraft(edit.base, edit.draft))]
+  const draft = { ...now, ...Object.fromEntries(own.map((part) => [part, edit.draft[part]])) }
+  const [theirs, hidden] = [changedDraft(edit.base, now), Object.keys(changedDraft(entry, draft))]
+  return { base: entry, draft, newer: hidden.filter((part) => part in theirs || edit.newer?.includes(part)) }
 }
 
 // Why a draft can't be saved, or null. The server checks the rest and says so itself.
@@ -125,6 +148,9 @@ export const playFrom = ({ time }, trim) => {
   const at = seekTarget(time, trim)
   return at === null ? null : Math.max(0, at - LEAD)
 }
+
+// What to play for a human's words: the clip they are about, or null.
+export const cueOfWords = ({ text, clip }) => clip && { clip, citation: { time: null, quote: text, source: null } }
 
 export const watchPath = (videoId, citation, trim) => {
   const from = playFrom(citation, trim)

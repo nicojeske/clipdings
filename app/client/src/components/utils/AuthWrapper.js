@@ -2,6 +2,7 @@ import React from 'react'
 import { Navigate } from 'react-router-dom'
 import { AuthService } from '../../services'
 import ForcePasswordChange from './ForcePasswordChange'
+import { loginPath } from '../../common/nextPath'
 
 const RECHECK_INTERVAL = 12 * 60 * 60 * 1000 // 12 hours
 let lastCheckTime = 0
@@ -96,7 +97,7 @@ const AuthWrapper = ({ children, redirect }) => {
   }
 
   if (!redirect) return React.cloneElement(children, childProps)
-  else return authed ? React.cloneElement(children, childProps) : <Navigate to={redirect} />
+  else return authed ? React.cloneElement(children, childProps) : <Navigate to={redirect === '/login' ? loginPath(window.location) : redirect} />
 }
 
 export default AuthWrapper

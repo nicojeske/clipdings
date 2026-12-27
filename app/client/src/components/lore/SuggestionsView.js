@@ -5,7 +5,7 @@ import { KINDS } from './loreModel'
 import { batchOf } from './judging'
 import { fateOf, inboxGroups, isWaiting, kindCounts, neighbour, restsOn } from './suggestionModel'
 import { Label, faint, plainButton, TypeTag } from './LoreParts'
-import { EmptyBox } from './SuggestionParts'
+import { EmptyBox, FactHint } from './SuggestionParts'
 import { Panes } from './LoreView'
 import SuggestionDetail from './SuggestionDetail'
 import { useKeys } from './loreKeys'
@@ -72,10 +72,14 @@ const SuggestionsView = ({ lore, judging, openId, setOpenId, onOpen, onOther }) 
     before.current = order
     shownId.current = currentId
   })
-  const { open } = judging
+  const { open, setFront } = judging
   React.useEffect(() => {
     if (current) open(current)
   }, [current, open])
+  React.useEffect(() => {
+    setFront(currentId)
+    return () => setFront(null)
+  }, [currentId, setFront])
 
   const go = (step) => {
     const next = order[order.indexOf(currentId) + step]
@@ -89,7 +93,7 @@ const SuggestionsView = ({ lore, judging, openId, setOpenId, onOpen, onOther }) 
     const { judged, left } = batchOf(marked, verdict)
     const results = await judging.judge(judged, verdict, left)
     if (!results) return
-    setMarks({})
+    mark(marked, false) // others may have been marked meanwhile
     const again = results.find((r) => !r.ok && r.suggestion?.state === 'waiting')?.id || left[0]?.id
     if (again) setOpenId(again)
   }
@@ -110,6 +114,7 @@ const SuggestionsView = ({ lore, judging, openId, setOpenId, onOpen, onOther }) 
                 {VERDICTS.map(([verdict, label]) => (
                   <Button key={verdict} size="small" color={verdict === 'accept' ? 'primary' : 'inherit'} onClick={() => judgeMarked(verdict)} sx={{ ml: 0, minWidth: 0, px: 0.75 }}>{label}</Button>
                 ))}
+                <FactHint suggestions={batchOf(marked, 'accept').judged} />
               </Box>
             ) : (
               <Box role="group" aria-label="Kinds" sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap', minHeight: 38, alignItems: 'center' }}>
@@ -135,7 +140,7 @@ const SuggestionsView = ({ lore, judging, openId, setOpenId, onOpen, onOther }) 
         </>
       }
     >
-      {current && <SuggestionDetail key={current.id} s={current} one={judging.of(current)} lore={lore} onOpen={onOpen} onOther={onOther} />}
+      {current && <SuggestionDetail key={current.id} s={current} controls={judging.controlsOf(current)} lore={lore} onOpen={onOpen} onOther={onOther} />}
     </Panes>
   )
 }

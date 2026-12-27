@@ -3,7 +3,7 @@ import React from 'react'
 import { Alert, Box, Typography } from '@mui/material'
 import { personName } from '../enrichment/clipContextFormat'
 import { day } from './loreModel'
-import { openParts, PART_LABELS, partText } from './suggestionModel'
+import { bringsFact, openParts, PART_LABELS, partText } from './suggestionModel'
 import { faint, Label, link, muted, plainButton } from './LoreParts'
 import { FACT_HINT } from './EntryForm'
 
@@ -55,24 +55,30 @@ export const Changes = ({ s, persons, picks, onPick, sideBySide, parts = openPar
 
 const Note = ({ color, children }) => <Typography component="div" sx={{ fontSize: 13, color, mb: 1, overflowWrap: 'anywhere' }}>{children}</Typography>
 
+// Wherever suggestions are accepted: said when one of them brings a fact.
+export const FactHint = ({ suggestions }) => bringsFact(suggestions) && <Note color="#FFB74D">{FACT_HINT}</Note>
+
+// What was open changed: `text` says how. `parts` of `thing` are those whose new text the form hides.
+export const Newer = ({ text, thing, parts, onClose }) => (
+  <Alert severity="info" onClose={onClose} sx={{ mb: 1.5 }}>
+    {text}
+    {parts.length > 0 && ' Your edits are still in the form. The new text there:'}
+    {parts.map((key) => {
+      const value = key === 'persons' ? thing.persons.map((p) => p.name).join(', ') : partText(key, thing[key], [])
+      return <Box key={key} sx={{ mt: 0.5, whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>{PART_LABELS[key] || PART_LABELS.person_ids}: {value || 'None'}</Box>
+    })}
+  </Alert>
+)
+
 // What has to be known before judging. `onOpen({of: 'entry' | 'suggestion', id})` goes to another one.
-export const Notes = ({ s, one, onOpen }) => {
-  const { card } = one
+export const Notes = ({ s, controls, onOpen }) => {
+  const { card } = controls
   const name = (other) =>
     other.name ? <TextLink onClick={() => onOpen(other)} sx={{ color: 'inherit', textDecoration: 'underline' }}>&quot;{other.name}&quot;</TextLink> : 'something that is gone by now'
   return (
     <>
-      {card.notice && (
-        <Alert severity="info" onClose={one.closeNotice} sx={{ mb: 1.5 }}>
-          {card.notice.text}
-          {card.notice.parts.length > 0 && ' Your edits are still in the form. The new text there:'}
-          {card.notice.parts.map((key) => {
-            const text = key === 'persons' ? s.persons.map((p) => p.name).join(', ') : partText(key, s[key], [])
-            return <Box key={key} sx={{ mt: 0.5 }}>{PART_LABELS[key] || PART_LABELS.person_ids}: {text || 'None'}</Box>
-          })}
-        </Alert>
-      )}
-      {s.type !== 'removal' && !card.draft && s.kind === 'fact' && <Note color="#FFB74D">{FACT_HINT}</Note>}
+      {card.notice && <Newer text={card.notice.text} thing={s} parts={card.notice.parts} onClose={controls.closeNotice} />}
+      {!card.draft && <FactHint suggestions={[s]} />}
       {s.came_back && (
         <Note color="#CE93D8">
           Dismissed as &quot;not yet&quot; on {day(s.came_back.dismissed_at)} by {personName(s.came_back.dismissed_by) || 'a deleted account'}. It is back because of what is marked new.
@@ -97,6 +103,6 @@ export const Reason = ({ s }) => (
   </>
 )
 
-export const Blocked = ({ one }) => one.blocked && <Typography role="status" sx={{ fontSize: 13, color: '#FFDC48' }}>{one.blocked}</Typography>
+export const Blocked = ({ controls }) => controls.blocked && <Typography role="status" sx={{ fontSize: 13, color: '#FFDC48' }}>{controls.blocked}</Typography>
 
 export const EmptyBox = ({ children }) => <Typography sx={{ textAlign: 'center', color: faint, py: 8 }}>{children}</Typography>

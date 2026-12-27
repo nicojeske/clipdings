@@ -1,11 +1,11 @@
 // Small pieces the lore page and the clip's page share.
 import React from 'react'
 import { Link as RouterLink } from 'react-router-dom'
-import { Box, Button, Chip, IconButton, Tooltip, Typography } from '@mui/material'
+import { Box, Button, Chip, CircularProgress, IconButton, Tooltip, Typography } from '@mui/material'
 import CloseIcon from '@mui/icons-material/Close'
 import OpenInNewIcon from '@mui/icons-material/OpenInNew'
 import PlayArrowIcon from '@mui/icons-material/PlayArrow'
-import { citationLabel, day, KINDS, playFrom, watchPath, wordsOrigin } from './loreModel'
+import { citationLabel, cueOfWords, day, KINDS, playFrom, watchPath, wordsOrigin } from './loreModel'
 import { typeOf } from './suggestionModel'
 
 export const muted = '#FFFFFFB3'
@@ -27,6 +27,17 @@ export const Tag = ({ color, children }) => (
   </Box>
 )
 export const TypeTag = ({ s }) => <Tag color={typeOf(s).color}>{typeOf(s).label}</Tag>
+// Its children, and a spinner in their place while `on`. Most things are stored before it shows.
+export const Saving = ({ on, children }) => (
+  <Box component="span" aria-busy={Boolean(on)} sx={{ position: 'relative', display: 'inline-flex', alignItems: 'center' }}>
+    <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', ...(on && { opacity: 0, transition: 'opacity 0s 150ms' }) }}>{children}</Box>
+    {on && (
+      <Box component="span" role="status" aria-label="Saving" sx={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', animation: 'lore-saving 0s 150ms both', '@keyframes lore-saving': { from: { opacity: 0 }, to: { opacity: 1 } } }}>
+        <CircularProgress size={16} color="inherit" />
+      </Box>
+    )}
+  </Box>
+)
 // The key that does the same; not on a phone, which has none.
 export const Key = ({ children }) => <Box component="kbd" aria-hidden sx={{ display: { xs: 'none', sm: 'inline' }, fontFamily: 'inherit', fontSize: 11, opacity: 0.65, ml: 0.75 }}>{children}</Box>
 export const KindTag = ({ kind }) => <Tag color={KINDS[kind].color}>{KINDS[kind].label}</Tag>
@@ -61,14 +72,23 @@ const iconSx = { p: 0.25, color: faint }
 const isPlaying = (cue, clip, c) =>
   Boolean(cue) && cue.clip.video_id === clip.video_id && cue.citation.time === c.time && cue.citation.quote === c.quote
 
+const OpenClip = ({ to }) => (
+  <Tooltip title="Open the clip's page">
+    <IconButton component={RouterLink} to={to} size="small" aria-label="Open the clip's page" sx={iconSx}><OpenInNewIcon sx={{ fontSize: 15 }} /></IconButton>
+  </Tooltip>
+)
+
+const clipLine = (clip) => `${clip.title || 'Untitled'} · ${day(clip.recorded_at || clip.uploaded_at)}`
+
 // A clip an entry lists, with its quotes; a click on one plays it. `playing` is what the
 // player is at (a cue). `onRemove` only where the clip can be removed, `onStrike` where it can be
 // struck out of what is accepted (`struck`: it is). `firstKey`: the number key of the first quote.
 export const ClipCitations = ({ clip, onPlay, playing, onRemove, onStrike, struck, firstKey }) => {
   const [asking, setAsking] = React.useState(false)
   const first = clip.citations[0]
+  const leftOut = struck && { opacity: 0.5, textDecoration: 'line-through' }
   return (
-    <Box data-testid="lore-clip" sx={{ mb: 0.5, ...(struck && { opacity: 0.5, textDecoration: 'line-through' }) }}>
+    <Box data-testid="lore-clip" sx={{ mb: 0.5 }}>
       {clip.citations.map((c, i) => {
         const active = isPlaying(playing, clip, c)
         const cut = playFrom(c, clip.trim) === null
@@ -78,7 +98,7 @@ export const ClipCitations = ({ clip, onPlay, playing, onRemove, onStrike, struc
             title={cut ? 'This part was trimmed off the clip' : undefined}
             sx={{
               ...plainButton, display: 'flex', gap: 1, alignItems: 'flex-start', width: '100%', px: 1, pt: 0.75, pb: 0.25, borderRadius: '8px',
-              bgcolor: active ? '#3399FF26' : 'transparent', '&:hover': { bgcolor: active ? '#3399FF26' : '#FFFFFF0D' },
+              bgcolor: active ? '#3399FF26' : 'transparent', '&:hover': { bgcolor: active ? '#3399FF26' : '#FFFFFF0D' }, ...leftOut,
               '&:disabled': { opacity: 0.5, cursor: 'default' },
             }}
           >
@@ -93,15 +113,11 @@ export const ClipCitations = ({ clip, onPlay, playing, onRemove, onStrike, struc
         )
       })}
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, pl: '74px', pr: 1 }}>
-        <Typography noWrap sx={{ fontSize: 12, color: faint, flex: 1, minWidth: 0 }}>
-          {clip.title || 'Untitled'} · {day(clip.recorded_at || clip.uploaded_at)}
+        <Typography noWrap sx={{ fontSize: 12, color: faint, flex: 1, minWidth: 0, ...leftOut }}>
+          {clipLine(clip)}
           {clip.added_at && ` · added by the agent, ${day(clip.added_at)}`}
         </Typography>
-        <Tooltip title="Open the clip's page">
-          <IconButton component={RouterLink} to={watchPath(clip.video_id, first, clip.trim)} size="small" aria-label="Open the clip's page" sx={iconSx}>
-            <OpenInNewIcon sx={{ fontSize: 15 }} />
-          </IconButton>
-        </Tooltip>
+        <OpenClip to={watchPath(clip.video_id, first, clip.trim)} />
         {onStrike && (
           <Button size="small" color="inherit" onClick={() => onStrike(clip)} sx={{ ml: 0, py: 0, minWidth: 0, fontSize: 12, color: faint }}>{struck ? 'Put back' : 'Leave out'}</Button>
         )}
@@ -116,10 +132,27 @@ export const ClipCitations = ({ clip, onPlay, playing, onRemove, onStrike, struc
   )
 }
 
-export const HumanWords = ({ words }) =>
-  words.map((w, i) => (
-    <Box key={i} sx={{ borderRadius: '8px', bgcolor: '#CE93D81A', px: 1.5, py: 1, mb: 0.5 }}>
-      <Typography sx={{ fontSize: 14, color: 'white', overflowWrap: 'anywhere' }}>„{w.text}“ {w.new && <Tag color={NEW_COLOR}>new</Tag>}</Typography>
-      <Typography sx={{ fontSize: 12, color: '#CE93D8' }}>{wordsOrigin(w)}</Typography>
-    </Box>
-  ))
+// A human's words, and the clip they are about, which a click plays.
+export const HumanWords = ({ words, onPlay, playing }) =>
+  words.map((w, i) => {
+    const cue = cueOfWords(w)
+    const active = cue && isPlaying(playing, cue.clip, cue.citation)
+    return (
+      <Box key={i} data-testid="human-words" sx={{ borderRadius: '8px', bgcolor: '#CE93D81A', px: 1.5, py: 1, mb: 0.5 }}>
+        <Typography sx={{ fontSize: 14, color: 'white', overflowWrap: 'anywhere' }}>„{w.text}“ {w.new && <Tag color={NEW_COLOR}>new</Tag>}</Typography>
+        <Typography sx={{ fontSize: 12, color: '#CE93D8' }}>{wordsOrigin(w)}</Typography>
+        {cue && (
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mt: 0.25 }}>
+            <Box
+              component="button" type="button" title="Play the clip these words are about" onClick={() => onPlay(cue.clip, cue.citation)}
+              sx={{ ...plainButton, display: 'flex', alignItems: 'center', gap: 0.5, flex: 1, minWidth: 0, fontSize: 12, color: active ? link : muted, '&:hover': { color: link } }}
+            >
+              <PlayArrowIcon sx={{ fontSize: 18 }} />
+              <Typography component="span" noWrap sx={{ fontSize: 12, minWidth: 0 }}>{clipLine(cue.clip)}</Typography>
+            </Box>
+            <OpenClip to={watchPath(cue.clip.video_id, cue.citation, cue.clip.trim)} />
+          </Box>
+        )}
+      </Box>
+    )
+  })

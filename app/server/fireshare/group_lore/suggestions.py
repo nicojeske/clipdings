@@ -6,11 +6,10 @@ import hashlib
 import json
 
 from sqlalchemy import cast
-from sqlalchemy.orm import joinedload, selectinload
+from sqlalchemy.orm import selectinload
 
 from .. import db
 from ..clock import iso, utcnow
-from ..models import Video
 from ..persons import Person
 from . import service
 from .models import (ACCEPTED, CHANGE, COVERED, HAND, NEW, RETURN, STATE_AFTER, WAITING, LoreJudgement, LoreRun,
@@ -109,34 +108,55 @@ def count_waiting():
     return sum(is_there(s) for s in LoreSuggestion.query.filter_by(state=WAITING))
 
 
-def note(suggestion, verdict, user, at=None, **more):
+def rests_on_nothing(suggestion):
+    return not (suggestion.clips or suggestion.words or suggestion.same_as_id)
+
+
+def record_judgement(suggestion, verdict, user, at=None, **more):
     """Stage: this happened to the suggestion."""
     suggestion.judgements.append(LoreJudgement(verdict=verdict, at=at or utcnow(), by_id=user.id, **more))
-    suggestion.state = STATE_AFTER[verdict]
+    enter(suggestion, STATE_AFTER[verdict])
+
+
+def enter(suggestion, state):
+    """Stage: the suggestion (flushed) is in this state. The caller has refused a second one that
+    would wait for an entry (`waiting_on`); one that waited and disappeared before stays away for
+    good, so that it can't come back beside this one."""
+    suggestion.state = state
+    if state == WAITING and suggestion.type != NEW:
+        for other in LoreSuggestion.query.filter(LoreSuggestion.entry_id == suggestion.entry_id,
+                                                 LoreSuggestion.state == WAITING, LoreSuggestion.type != NEW,
+                                                 LoreSuggestion.id != suggestion.id):
+            db.session.delete(other)
 
 
 def entry_edited(entry, user):
     """Stage: a waiting change disappears once the entry has all of it."""
     waiting = waiting_on(entry.id)
     if waiting is not None and waiting.type == CHANGE and not open_parts(waiting, entry):
-        note(waiting, COVERED, user, at=entry.changed_at)
+        record_judgement(waiting, COVERED, user, at=entry.changed_at)
 
 
-def uncover(entry, at):
-    """Stage: what disappeared with the edit at that moment waits again, the edit being undone."""
-    for s in LoreSuggestion.query.filter_by(entry_id=entry.id, state=COVERED):
-        if last_judgement(s).at == at:
-            s.judgements.pop()
-            s.state = WAITING
+def covered_by_edit(entry, at):
+    """The change that disappeared with the edit of the entry at that moment, or None."""
+    covered = LoreSuggestion.query.filter_by(entry_id=entry.id, state=COVERED)
+    return next((s for s in covered if last_judgement(s).at == at), None)
+
+
+def uncover(suggestion):
+    """Stage: a change that disappeared waits again, the edit that covered it being undone."""
+    suggestion.judgements.pop()
+    enter(suggestion, WAITING)
 
 
 def forget_clip(video_id):
     """Stage: a deleted Clip's citations go with their quotes, in every state. A human's words
-    about it stay, without the link. A waiting suggestion that rests on nothing else goes too."""
+    about it stay, without the link. A suggestion that waits, or would again if the edit that
+    covered it was undone, goes too when it rests on nothing else."""
     cited = [c.suggestion for c in LoreSuggestionClip.query.filter_by(video_id=video_id)]
     for suggestion in cited:
         suggestion.clips = [c for c in suggestion.clips if c.video_id != video_id]
-        if suggestion.state == WAITING and not (suggestion.clips or suggestion.words or suggestion.same_as_id):
+        if suggestion.state in (WAITING, COVERED) and rests_on_nothing(suggestion):
             db.session.delete(suggestion)
     LoreSuggestionWords.query.filter_by(video_id=video_id).update({'video_id': None})
     for run in LoreRun.query.filter(cast(LoreRun.answers, db.Text).contains(video_id)):
@@ -157,7 +177,7 @@ def version_of(suggestion):
     (`same_judgement`)."""
     seen = [suggestion.state, suggestion.parts, suggestion.old, suggestion.reason, suggestion.differs,
             sorted([c.video_id, c.citations, c.new] for c in suggestion.clips),
-            [[w.text, w.origin, w.compilation, iso(w.written_at), w.video_id, w.new] for w in suggestion.words]]
+            [[w.json(), w.new] for w in suggestion.words]]
     if suggestion.state != ACCEPTED:
         entry = service.get_entry(suggestion.entry_id)
         seen += [service.parts_of(entry) if entry else None, service.get_entry(suggestion.same_as_id) is not None]
@@ -200,8 +220,7 @@ def _clip_json(clip, video):
 
 def suggestions_json(suggestions):
     """The suggestions as admins and their agents read them."""
-    ids = {c.video_id for s in suggestions for c in s.clips}
-    videos = {v.video_id: v for v in Video.query.filter(Video.video_id.in_(ids)).options(joinedload(Video.info))}
+    videos = service.videos_by_id({cited.video_id for s in suggestions for cited in (*s.clips, *s.words)})
     return [_suggestion_json(s, videos) for s in suggestions]
 
 
@@ -223,8 +242,7 @@ def _suggestion_json(s, videos):
         'reason': s.reason,
         'differs_from': [_other(i, why) for i, why in s.differs.items()],
         'clips': clips, 'nights': len({c['night'] for c in clips} - {None}),
-        'words': [{'text': w.text, 'origin': w.origin, 'compilation': w.compilation, 'written_at': iso(w.written_at),
-                   'video_id': w.video_id, 'new': w.new} for w in s.words],
+        'words': [{**service.words_json(w, videos, admin=True), 'new': w.new} for w in s.words],
         'sent_at': iso(s.sent_at),
         'came_back': {'dismissed_at': iso(dismissal.at), 'dismissed_by': _mention(dismissal.by)} if dismissal else None,
         'judged': {'at': iso(judged.at), 'by': _mention(judged.by), 'edited': judged.edited} if judged else None,

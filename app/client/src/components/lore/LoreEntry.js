@@ -1,19 +1,23 @@
 import React from 'react'
 import { Box, Button, Collapse, IconButton, Tooltip, Typography } from '@mui/material'
 import EditIcon from '@mui/icons-material/Edit'
-import { draftOf, evidenceText, lastChangeText, newClipIds, originText } from './loreModel'
+import { personName } from '../enrichment/clipContextFormat'
+import { editOn, evidenceText, lastChangeText, newClipIds, newEdit, originText } from './loreModel'
 import { btn, ClipCitations, Confirm, danger, faint, HumanWords, NEW_COLOR, plainButton, Spellings, Tag } from './LoreParts'
 import { EntryEditor } from './EntryForm'
+import { Newer } from './SuggestionParts'
 
 export const entryAnchor = (id) => `lore-${id}`
 
 // An entry in a Person's text. `target` {clips} when it is the one that was asked for: it is
-// marked, and with `clips` opened too. `draft` while it is edited, kept by the page.
+// marked, and with `clips` opened too. `kept`: the edit (loreModel.js)
+// while it is edited, which the page keeps.
 // `children` stand below it.
-const LoreEntry = ({ entry, persons, target, draft, setDraft, onSaved, player, actions, children }) => {
+const LoreEntry = ({ entry, persons, target, kept, setEdit, onSaved, player, actions, children }) => {
   const [open, setOpen] = React.useState(false)
   const [deleting, setDeleting] = React.useState(false)
   const fresh = newClipIds(entry).length
+  const edit = kept && editOn(entry, kept)
 
   React.useEffect(() => {
     if (target?.clips) setOpen(true)
@@ -24,11 +28,11 @@ const LoreEntry = ({ entry, persons, target, draft, setDraft, onSaved, player, a
     if (open && fresh) actions.markSeen(entry)
   }
   const stopEditing = () => {
-    setDraft(null)
+    setEdit(null)
     setDeleting(false)
   }
   const save = async () => {
-    const saved = await actions.edit(entry, draft)
+    const saved = await actions.edit(entry, edit)
     if (saved) {
       stopEditing()
       onSaved(saved)
@@ -40,12 +44,18 @@ const LoreEntry = ({ entry, persons, target, draft, setDraft, onSaved, player, a
     if ((await actions.removeClip(entry, clip.video_id)) && player.cue?.clip.video_id === clip.video_id) player.stop()
   }
 
-  if (draft)
+  if (edit)
     return (
       <Box id={entryAnchor(entry.id)}>
         <EntryEditor
-          draft={draft} onChange={setDraft} persons={persons} onCancel={stopEditing}
+          draft={edit.draft} onChange={(draft) => setEdit({ ...edit, draft })} persons={persons} onCancel={stopEditing}
           onSave={save}
+          newer={edit.newer && (
+            <Newer
+              text={`${personName(entry.last_change.by) || 'Somebody'} changed this entry while you had it open.`}
+              thing={entry} parts={edit.newer} onClose={() => setEdit({ ...edit, newer: null })}
+            />
+          )}
         >
           {deleting ? (
             <Box sx={{ width: '100%' }}>
@@ -71,7 +81,7 @@ const LoreEntry = ({ entry, persons, target, draft, setDraft, onSaved, player, a
           </Box>
         </Typography>
         <Tooltip title={`Edit. ${lastChangeText(entry)}`}>
-          <IconButton className="tools" size="small" aria-label={`Edit ${entry.name}`} onClick={() => setDraft(draftOf(entry))} sx={{ opacity: { xs: 1, md: 0 } }}>
+          <IconButton className="tools" size="small" aria-label={`Edit ${entry.name}`} onClick={() => setEdit(newEdit(entry))} sx={{ opacity: { xs: 1, md: 0 } }}>
             <EditIcon sx={{ fontSize: 16 }} />
           </IconButton>
         </Tooltip>
@@ -80,7 +90,7 @@ const LoreEntry = ({ entry, persons, target, draft, setDraft, onSaved, player, a
         <Box sx={{ mt: 1 }}>
           <Spellings spellings={entry.spellings} misheard={entry.misheard} />
           <Box sx={{ mt: 1 }}>
-            <HumanWords words={entry.words} />
+            <HumanWords words={entry.words} onPlay={player.play} playing={player.cue} />
             {entry.clips.map((clip) => (
               <ClipCitations key={clip.video_id} clip={clip} onPlay={player.play} playing={player.cue} onRemove={entry.kind === 'gag' ? removeClip : null} />
             ))}

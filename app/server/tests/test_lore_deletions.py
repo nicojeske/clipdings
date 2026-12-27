@@ -1,7 +1,7 @@
 """What the deletion of a Clip, a Person or an account takes along of Lore Suggestions."""
 import pytest
 
-from conftest import new_lore, quoting, verdict
+from conftest import lore_change, new_lore, quoting, verdict
 
 WORDS = {"text": "That's what we call it.", "origin": "brief"}
 
@@ -46,6 +46,31 @@ def test_a_waiting_suggestion_with_nothing_left_disappears_and_a_judged_one_stay
     assert {s["id"] for s in agent.read()["suggestions"]} == {on_words["id"], dismissed["id"]}
     [told] = agent.judge(verdict(waiting, "accept"))
     assert (told["code"], told["suggestion"]) == ("unknown", None)
+
+
+@pytest.mark.parametrize("first,back", [("not_yet", "take_back"), ("never", "take_back"), ("never", "undo"), ("accept", "undo")])
+def test_a_judged_one_with_nothing_left_does_not_wait_again(agent, clip, admin_client, first, back):
+    s = agent.sent(new_lore("word", "One", quoting(clip, "flunk")))
+    agent.judge(verdict(s, first))
+    delete(admin_client, clip)
+    before = agent.read()
+    [told] = agent.judge(verdict(agent.suggestion(s["id"]), back))
+    assert (told["ok"], told["code"]) == (False, "gone") and "clip" in told["error"] and "words" in told["error"]
+    assert told["suggestion"] == agent.suggestion(s["id"]) and agent.read() == before
+    if first != "accept":  # an admin may still want it
+        assert agent.judge(verdict(told["suggestion"], "accept"))[0]["ok"]
+
+
+def test_a_covered_one_with_nothing_left_does_not_wait_again(agent, clip, lore_clip, add_lore, admin_client):
+    entry = agent.entry(add_lore("fact", "The lamp", explanation="It fell.")["id"])
+    first = agent.sent(lore_change(entry, words=[WORDS], name="Lamps", explanation="One."))
+    agent.judge(verdict(first, "not_yet"))
+    second = agent.sent(lore_change(entry, quoting(clip, "flunk"), name="Lamps"))
+    agent.judge(verdict(agent.suggestion(first["id"]), "accept"))
+    delete(admin_client, clip)
+    [undone] = agent.judge(verdict(agent.suggestion(first["id"]), "undo"))
+    assert undone["ok"] and agent.suggestion(second["id"]) is None
+    assert admin_client.get("/api/lore/suggestions/count").get_json() == {"waiting": 0}
 
 
 def test_a_stored_answer_forgets_a_deleted_clip(agent, clip, lore_clip, admin_client):
