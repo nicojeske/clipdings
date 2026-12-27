@@ -30,7 +30,7 @@ from flask_login import current_user
 from .. import db
 from ..api.decorators import demo_restrict, json_body, strict_admin_required
 from ..corrections.service import lock_writes
-from . import service
+from . import service, suggestions
 
 group_lore_admin = Blueprint('group_lore_admin', __name__, url_prefix='/api/admin/group-lore')
 
@@ -76,6 +76,7 @@ def edit_entry(entry_id):
     if entry is None:
         return _not_found()
     service.edit_entry(entry, request.json_body, current_user)
+    suggestions.entry_edited(entry, current_user)
     db.session.commit()
     return _entry_json(entry)
 

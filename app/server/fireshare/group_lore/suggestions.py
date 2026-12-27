@@ -9,13 +9,13 @@ from sqlalchemy import cast
 from sqlalchemy.orm import joinedload, selectinload
 
 from .. import db
-from ..clock import iso
+from ..clock import iso, utcnow
 from ..models import Video
 from ..persons import Person
 from . import service
 from .evidence import night_of
-from .models import (ACCEPTED, CHANGE, COVERED, HAND, NEW, RETURN, WAITING, LoreRun, LoreSuggestion, LoreSuggestionClip,
-                     LoreSuggestionWords)
+from .models import (ACCEPTED, CHANGE, COVERED, HAND, NEW, RETURN, STATE_AFTER, WAITING, LoreJudgement, LoreRun,
+                     LoreSuggestion, LoreSuggestionClip, LoreSuggestionWords)
 
 
 class Refused(Exception):
@@ -32,7 +32,7 @@ class Refused(Exception):
 
 # ---- what a change still changes ----
 
-def _as_set(value):
+def as_set(value):
     return set(value) if isinstance(value, list) else value
 
 
@@ -53,7 +53,7 @@ def open_parts(suggestion, entry):
 def parts_to_choose(suggestion, entry):
     """The parts somebody edited since the change was suggested, so that there are two texts."""
     now = service.parts_of(entry)
-    return [p for p in open_parts(suggestion, entry) if _as_set(now[p]) != _as_set(suggestion.old[p])]
+    return [p for p in open_parts(suggestion, entry) if as_set(now[p]) != as_set(suggestion.old[p])]
 
 
 # ---- states ----
@@ -75,7 +75,7 @@ def why_gone(suggestion):
     entry = service.get_entry(suggestion.entry_id, deleted=True)
     if entry is None or entry.deleted:
         how = 'removed by accepting another suggestion' if entry is not None and entry.deleted != HAND else 'deleted'
-        return f'The entry was {how}, and its waiting suggestion went with it.'
+        return f'The entry was {how}, so nothing is left to change or remove.'
     if suggestion.same_as_id and not suggestion.clips and not suggestion.words \
             and service.get_entry(suggestion.same_as_id) is None:
         return 'The entry that says the same is gone, and the suggestion rested on nothing else.'
@@ -102,6 +102,19 @@ def waiting_on(entry_id):
 
 def count_waiting():
     return sum(is_there(s) for s in LoreSuggestion.query.filter_by(state=WAITING))
+
+
+def note(suggestion, verdict, user, at=None, **more):
+    """Stage: this happened to the suggestion."""
+    suggestion.judgements.append(LoreJudgement(verdict=verdict, at=at or utcnow(), by_id=user.id, **more))
+    suggestion.state = STATE_AFTER[verdict]
+
+
+def entry_edited(entry, user):
+    """Stage: a waiting change disappears once the entry has all of it."""
+    waiting = waiting_on(entry.id)
+    if waiting is not None and waiting.type == CHANGE and not open_parts(waiting, entry):
+        note(waiting, COVERED, user, at=entry.changed_at)
 
 
 def forget_clip(video_id):

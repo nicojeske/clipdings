@@ -6,13 +6,13 @@ gets the suggestion as it is now. Writes are staged; the caller holds `lock_writ
 from .. import db
 from ..clock import iso, utcnow
 from . import service, suggestions
-from .models import (ACCEPT, ACCEPTED, GAG, NEVER, NOT_YET, STATE_AFTER, SUGGESTION, TAKE_BACK, WAITING, LoreJudgement,
-                     RemovedLoreClip)
-from .suggestions import Refused
+from .models import (ACCEPT, ACCEPTED, CHANGE, COVERED, GAG, HAND, NEVER, NEW, NOT_YET, REMOVAL, STATE_AFTER, SUGGESTION,
+                     TAKE_BACK, WAITING, RemovedLoreClip)
+from .suggestions import Refused, as_set, note
 
 VERDICTS = (ACCEPT, NOT_YET, NEVER, TAKE_BACK)
 KEYS = {'id', 'version', 'verdict'}
-EDIT_KEYS = {'parts', 'without_clips'}  # only with ACCEPT
+EDIT_KEYS = {'parts', 'without_clips', 'choose'}  # only with ACCEPT
 MAX_JUDGEMENTS = 500
 
 
@@ -20,7 +20,22 @@ def judge_all(raw, user):
     """The results of a list of judgements, each on its own. ValueError when it is no such list."""
     if not isinstance(raw, list) or not all(isinstance(j, dict) for j in raw) or len(raw) > MAX_JUDGEMENTS:
         raise ValueError(f'judgements must be a list of at most {MAX_JUDGEMENTS} objects.')
-    return [_result(judgement, user) for judgement in raw]
+    return [_restore(judgement) if 'entry_id' in judgement else _result(judgement, user) for judgement in raw]
+
+
+def _restore(raw):
+    """Take the deletion of an entry by hand back -> {entry_id, ok, entry} or {entry_id, ok, code, error}."""
+    entry = service.get_entry(raw['entry_id'], deleted=True) if isinstance(raw['entry_id'], str) else None
+    if raw.get('verdict') != TAKE_BACK or set(raw) != {'entry_id', 'verdict'}:
+        refused = Refused('form', 'With an entry_id the only verdict is take_back, and it needs nothing else.')
+    elif entry is None:
+        refused = Refused('unknown', 'There is no such entry.')
+    elif entry.deleted != HAND:
+        refused = Refused('not_deleted', 'This entry was not deleted by hand.')
+    else:
+        service.restore_entry(entry)
+        return {'entry_id': entry.id, 'ok': True, 'entry': _entry_json(entry.id)}
+    return {'entry_id': raw['entry_id'], **refused.json()}
 
 
 def _result(raw, user):
@@ -32,7 +47,7 @@ def _result(raw, user):
             raise Refused('unknown', 'There is no such suggestion, or it disappeared with its last clip.')
         _judge(suggestion, raw, user)
         db.session.flush()
-        result = {'ok': True, 'entry': _entry_json(suggestion)}
+        result = {'ok': True, 'entry': _entry_json(suggestion.entry_id)}
     except service.LoreError as e:
         result = Refused('form', str(e)).json()
     except Refused as e:
@@ -42,8 +57,8 @@ def _result(raw, user):
             'suggestion': suggestions.suggestions_json([suggestion])[0] if there else None}
 
 
-def _entry_json(suggestion):
-    entry = service.get_entry(suggestion.entry_id)
+def _entry_json(entry_id):
+    entry = service.get_entry(entry_id)
     return service.entries_json([entry], admin=True)[0] if entry else None
 
 
@@ -56,7 +71,14 @@ def _judge(suggestion, raw, user):
         raise Refused('form', f"Not a part of this judgement: {', '.join(unknown)}.")
     if not isinstance(raw.get('version'), str):
         raise Refused('form', 'version must be the version of the suggestion that was judged.')
+    gone = suggestions.why_gone(suggestion)
+    if gone and suggestion.state in (WAITING, COVERED):
+        raise Refused('gone', gone)
     _must_be_current(suggestion, raw['version'], verdict)
+    if gone and verdict in (ACCEPT, TAKE_BACK):
+        raise Refused('gone', gone)
+    if verdict == TAKE_BACK:
+        _must_be_free_to_wait(suggestion)
     if verdict == ACCEPT:
         _accept(suggestion, raw, user)
     else:
@@ -73,44 +95,80 @@ def _must_be_current(suggestion, version, verdict):
         raise Refused('judged', 'The suggestion waits already.' if state == WAITING else _what_happened(suggestion))
 
 
+def _must_be_free_to_wait(suggestion):
+    """An entry has one waiting suggestion at most, and one that says nothing new can't wait."""
+    if suggestion.type == NEW:
+        return
+    other = suggestions.waiting_on(suggestion.entry_id)
+    if other is not None:
+        raise Refused('other_waits', 'Another suggestion waits for this entry. Judge that one first.',
+                      waiting_id=other.id)
+    if suggestion.type == CHANGE and not suggestions.open_parts(suggestion, service.get_entry(suggestion.entry_id)):
+        raise Refused('gone', 'The entry says all of this by now.')
+
+
 def _what_happened(suggestion):
     last = suggestions.last_judgement(suggestion)
     how = {ACCEPTED: 'accepted it', NOT_YET: 'dismissed it as "not yet"', NEVER: 'dismissed it as "never"'}
     return f"{last.by.name if last.by else 'Somebody'} {how[suggestion.state]} at {iso(last.at)}."
 
 
-def note(suggestion, verdict, user, at=None, **more):
-    """Stage: this happened to the suggestion."""
-    suggestion.judgements.append(LoreJudgement(verdict=verdict, at=at or utcnow(), by_id=user.id, **more))
-    suggestion.state = STATE_AFTER[verdict]
-
-
 # ---- accepting ----
 
 def _accept(suggestion, raw, user):
-    parts, without = raw.get('parts', {}), raw.get('without_clips', [])
+    parts, without, choose = raw.get('parts', {}), raw.get('without_clips', []), raw.get('choose', {})
     if not isinstance(parts, dict):
         raise Refused('form', 'parts must be an object.')
-    cited = {c.video_id for c in suggestion.clips}
-    if not isinstance(without, list) or not all(isinstance(v, str) for v in without) or not set(without) <= cited:
+    if not isinstance(without, list) or not all(isinstance(v, str) for v in without) \
+            or not set(without) <= {c.video_id for c in suggestion.clips}:
         raise Refused('form', 'without_clips must be a list of clips the suggestion cites.')
-    proposed = suggestion.parts
-    entry = service.add_entry({**proposed, **parts}, user, began=SUGGESTION, entry_id=suggestion.entry_id)
-    suggestion.entry_id = entry.id
-    _hand_over(suggestion, entry, set(without), user)
-    edited = bool(without) or any(service.parts_of(entry)[p] != v for p, v in proposed.items())
-    note(suggestion, ACCEPT, user, edited=edited)
+    if suggestion.type != CHANGE and choose or suggestion.type == REMOVAL and (parts or without):
+        raise Refused('form', 'Only a change has texts to choose from, and a removal has nothing to edit.')
+    if suggestion.type == NEW:
+        entry = service.add_entry({**suggestion.parts, **parts}, user, SUGGESTION, suggestion.entry_id)
+        suggestion.entry_id = entry.id
+        before = {}
+    else:
+        entry = service.get_entry(suggestion.entry_id)
+        before = {'entry_before': service.parts_of(entry), 'changed_at_before': entry.changed_at,
+                  'changed_by_before_id': entry.changed_by_id}
+    if suggestion.type == CHANGE:
+        service.edit_entry(entry, _picked(suggestion, entry, parts, choose), user)
+    now = service.parts_of(entry)
+    edited = bool(without) or any(as_set(now[p]) != as_set(v) for p, v in suggestion.parts.items())
+    if suggestion.type == REMOVAL:
+        service.delete_entry(entry, user, SUGGESTION)
+    else:
+        _hand_over(suggestion, entry, set(without), user)
+    note(suggestion, ACCEPT, user, edited=edited, **before)
+    suggestions.entry_edited(entry, user)
+
+
+def _picked(suggestion, entry, parts, choose):
+    """The parts an accepted change writes: what it proposes, except where the entry has it already
+    or the admin wants the text there is `now`, and over that what the admin wrote."""
+    if not isinstance(choose, dict) or not set(choose) <= set(suggestion.parts) \
+            or not all(c in ('now', 'suggested') for c in choose.values()):
+        raise Refused('form', 'choose must say "now" or "suggested" for parts that the change changes.')
+    open_to_choose = [p for p in suggestions.parts_to_choose(suggestion, entry) if p not in parts and p not in choose]
+    if open_to_choose:
+        raise Refused('choice_needed', f"The entry was edited since: {', '.join(open_to_choose)}. Choose the text there "
+                                       'is now or the suggested one.', parts=open_to_choose)
+    proposed = suggestions.open_parts(suggestion, entry)
+    return {**{p: v for p, v in proposed.items() if choose.get(p) != 'now'}, **parts}
 
 
 def _hand_over(suggestion, entry, without, user):
     """Give the entry what the suggestion rests on, except the Clips struck out: a gag remembers
-    those like Clips an admin removed."""
+    those like Clips an admin removed, unless it lists them anyway."""
+    listed = {c.video_id for c in entry.clips}
+    removed = {r.video_id for r in entry.removed_clips}
     for clip in suggestion.clips:
-        clip.struck = clip.video_id in without
-        if not clip.struck:
-            service.add_clip(entry, clip.video_id, clip.citations)
-        elif entry.kind == GAG:
+        clip.struck, clip.given = clip.video_id in without, []
+        if not clip.struck and clip.video_id not in removed:
+            clip.given = service.add_clip(entry, clip.video_id, clip.citations)
+        elif clip.struck and entry.kind == GAG and clip.video_id not in listed | removed:
             entry.removed_clips.append(RemovedLoreClip(video_id=clip.video_id, removed_at=utcnow(),
                                                        removed_by_id=user.id))
     for w in suggestion.words:
-        service.add_words(entry, w.text, w.origin, w.compilation, w.written_at, w.video_id)
+        service.add_words(entry, w.text, w.origin, w.compilation, w.written_at, w.video_id, suggestion.id)

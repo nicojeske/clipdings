@@ -7,6 +7,7 @@
   (see _run_scan_command in fireshare.api.upload)
 """
 import json
+import re
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
@@ -452,13 +453,15 @@ class LoreAgent:
 
     def send(self, *items, run=None, trial=False):
         """Send the items as one run -> the answer to each. A trial goes first and must give the
-        same answers, except that a new suggestion has no id yet."""
+        same answers, except for the ids of suggestions that this very send makes."""
         body = {"run": run or f"run-{next(self.runs)}", "items": list(items)}
         tried = self.post("/api/lore/runs", {**body, "trial": True})["items"]
         if trial:
             return tried
+        before = {s["id"] for s in self.read()["suggestions"]}
         answers = self.post("/api/lore/runs", body)["items"]
-        assert tried == [{**a, "suggestion_id": None} if a.get("type") == "new" else a for a in answers]
+        made = {a["suggestion_id"] for a in answers if a["ok"] and "suggestion_id" in a} - before
+        assert tried == json.loads(re.sub("|".join(f'"{i}"' for i in made) or "$^", "null", json.dumps(answers)))
         return answers
 
     def refused(self, item):
@@ -511,3 +514,14 @@ def new_lore(kind, name, *clips, words=(), reason="It keeps coming up.", differs
 def verdict(suggestion, verdict, **more):
     """A judgement of a suggestion as somebody saw it."""
     return {"id": suggestion["id"], "version": suggestion["version"], "verdict": verdict, **more}
+
+
+def lore_change(entry, *clips, words=(), reason="It is said otherwise now.", differs_from=None, **parts):
+    """A change of some parts of an entry (as `LoreAgent.entry` read it), as an agent sends it."""
+    return {"type": "change", "entry_id": entry["id"], "entry_version": entry["version"], "parts": parts,
+            "reason": reason, "clips": list(clips), "words": list(words), "differs_from": differs_from or {}}
+
+
+def lore_removal(entry, *clips, words=(), reason="The clip says the opposite.", **more):
+    return {"type": "removal", "entry_id": entry["id"], "entry_version": entry["version"], "reason": reason,
+            "clips": list(clips), "words": list(words), **more}

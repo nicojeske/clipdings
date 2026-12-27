@@ -131,7 +131,7 @@ def add_clip(entry, video_id, citations, later=False):
     """Stage: the entry lists the Clip with `citations` ([{quote, source, time}], checked by the
     caller; a title has no time). One it lists already gets the citations it lacks. `later`: it
     joins an accepted entry, and is marked until an admin has looked. LoreError for a Clip an
-    admin removed from the entry."""
+    admin removed from the entry. Returns the citations it didn't have before."""
     if any(r.video_id == video_id for r in entry.removed_clips):
         raise LoreError('An admin removed this clip from the entry.')
     clip = next((c for c in entry.clips if c.video_id == video_id), None)
@@ -140,13 +140,15 @@ def add_clip(entry, video_id, citations, later=False):
         entry.clips.append(clip)
     new = [{'time': None if c['source'] == TITLE else c.get('time'), 'quote': c['quote'], 'source': c['source']}
            for c in citations]
-    clip.citations = clip.citations + [c for c in new if c not in clip.citations]
+    added = [c for c in new if c not in clip.citations]
+    clip.citations = clip.citations + added
+    return added
 
 
-def add_words(entry, text, origin, compilation=None, written_at=None, video_id=None):
+def add_words(entry, text, origin, compilation=None, written_at=None, video_id=None, suggestion_id=None):
     """Stage: the entry rests on a human's words. `origin`: brief, review_note or caption."""
     entry.words.append(LoreWords(text=text, origin=origin, compilation=compilation, written_at=written_at,
-                                 video_id=video_id))
+                                 video_id=video_id, suggestion_id=suggestion_id))
 
 
 def remove_clip(entry, video_id, user):
