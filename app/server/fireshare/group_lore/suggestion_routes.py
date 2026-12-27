@@ -43,6 +43,9 @@ def _admins_only(accepts):
             if (presented_token() or '').startswith(LIBRARY_TOKEN):
                 return jsonify(error='This is a library token (fsr_), which only reads the library. Lore Suggestions '
                                      'need the API token of an admin (fsk_).'), 403
+            if presented_token() is None and not current_user.is_authenticated:
+                return jsonify(error='Lore Suggestions need the API token of an admin (fsk_), or an admin who is '
+                                     'signed in.'), 401
             return for_admins(*args, **kwargs)
         return decorated
     return wrapper

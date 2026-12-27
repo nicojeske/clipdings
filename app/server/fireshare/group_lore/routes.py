@@ -3,7 +3,9 @@
 GET    /api/admin/group-lore               -> {note, terms, hash, entries: [entry]}
 GET    /api/admin/group-lore/entries?video_id=<id>  the entries that list this clip -> {entries: [entry]}
 POST   /api/admin/group-lore/entries       parts -> 201 entry
-PUT    /api/admin/group-lore/entries/<id>  the parts to change, the others stay -> 200 entry
+PUT    /api/admin/group-lore/entries/<id>  the parts to change, the others stay -> 200 entry.
+       {version?}: that of the entry the edit was written on. When the entry changed since, nothing
+       is written -> 409 {error, code: outdated, entry: as it is now}.
 DELETE /api/admin/group-lore/entries/<id>  -> 204
 
 DELETE /api/admin/group-lore/entries/<id>/clips/<video_id>
@@ -34,7 +36,9 @@ An edit that covers a waiting Lore Suggestion makes it disappear, and so does a 
 deletion is kept as a "never": /api/lore lists the entry and can take it back.
 
 Parts to write: {kind: person|fact|gag|word, name, explanation, spellings: [text], misheard: [text],
-person_ids: [int]}. 400 {error} says what is wrong with them, 404 {error} for an unknown entry.
+person_ids: [int]}. 400 {error} says what is wrong with them, 404 {error} for an unknown entry. For
+one that is gone the 404 has a `code` too: `deleted` by hand, so that it can be taken back, or
+`removed` by accepting a suggestion.
 """
 from flask import Blueprint, jsonify, request
 from flask_login import current_user
@@ -43,6 +47,7 @@ from .. import db
 from ..api.decorators import demo_restrict, json_body, strict_admin_required
 from ..corrections.service import lock_writes
 from . import notice, service, suggestions
+from .models import HAND
 
 group_lore_admin = Blueprint('group_lore_admin', __name__, url_prefix='/api/admin/group-lore')
 
@@ -57,9 +62,16 @@ def _entry_json(entry):
     return jsonify(service.entries_json([entry], admin=True)[0])
 
 
-def _not_found(what='Lore Entry'):
+def _not_found(what='Lore Entry', entry_id=None):
     db.session.rollback()
-    return jsonify(error=f'{what} not found.'), 404
+    gone = service.get_entry(entry_id, deleted=True)
+    if gone is None:
+        return jsonify(error=f'{what} not found.'), 404
+    who = gone.deleted_by.name if gone.deleted_by else 'Somebody'
+    if gone.deleted == HAND:
+        return jsonify(error=f'{who} deleted this entry meanwhile. It can be taken back under Dismissed.',
+                       code='deleted'), 404
+    return jsonify(error=f'{who} removed this entry meanwhile, by accepting a suggestion.', code='removed'), 404
 
 
 @group_lore_admin.route('', methods=['GET'])
@@ -95,8 +107,14 @@ def edit_entry(entry_id):
     lock_writes()
     entry = service.get_entry(entry_id)
     if entry is None:
-        return _not_found()
-    service.edit_entry(entry, request.json_body, current_user)
+        return _not_found(entry_id=entry_id)
+    parts = dict(request.json_body)
+    version = parts.pop('version', None)
+    if version is not None and version != service.version_of(entry):
+        db.session.rollback()
+        return jsonify(error='The entry was changed since it was read.', code='outdated',
+                       entry=service.entries_json([entry], admin=True)[0]), 409
+    service.edit_entry(entry, parts, current_user)
     suggestions.entry_edited(entry, current_user)
     db.session.commit()
     return _entry_json(entry)
@@ -109,7 +127,7 @@ def delete_entry(entry_id):
     lock_writes()
     entry = service.get_entry(entry_id)
     if entry is None:
-        return _not_found()
+        return _not_found(entry_id=entry_id)
     service.delete_entry(entry, current_user)
     db.session.commit()
     return '', 204
@@ -122,7 +140,7 @@ def remove_clip(entry_id, video_id):
     lock_writes()
     entry = service.get_entry(entry_id)
     if entry is None:
-        return _not_found()
+        return _not_found(entry_id=entry_id)
     if not service.remove_clip(entry, video_id, current_user):
         return _not_found('Clip of this entry')
     db.session.commit()
@@ -140,7 +158,7 @@ def mark_clips_seen(entry_id):
     lock_writes()
     entry = service.get_entry(entry_id)
     if entry is None:
-        return _not_found()
+        return _not_found(entry_id=entry_id)
     service.mark_seen(entry, video_ids)
     db.session.commit()
     return _entry_json(entry)

@@ -1,7 +1,7 @@
 """Lore Entries: adding, editing and deleting them in the browser, and the clips they list."""
 import pytest
 
-from conftest import bearer
+from conftest import bearer, lore_removal, verdict
 
 ADMIN = "/api/admin/group-lore"
 ENTRIES = f"{ADMIN}/entries"
@@ -113,3 +113,41 @@ def test_only_an_admin_in_the_browser_reads_and_writes(admin_client, user_client
             resp = getattr(who, method)(url, headers=headers, **({"json": GAG} if method in ("post", "put") else {}))
             assert resp.status_code in (401, 403), (method, url)
     assert entries(admin_client) == [entry]
+
+
+# ---- two admins at one entry ----
+
+def test_an_edit_of_an_entry_that_changed_since_it_was_read_is_refused(admin_client):
+    read = add(admin_client, **GAG)
+    url = f"{ENTRIES}/{read['id']}"
+    theirs = admin_client.put(url, json={"explanation": "Theirs.", "version": read["version"]}).get_json()
+    assert theirs["explanation"] == "Theirs." and theirs["version"] != read["version"]
+
+    refused = admin_client.put(url, json={"name": "Mine", "version": read["version"]})
+    assert refused.status_code == 409
+    answer = refused.get_json()
+    assert (answer["code"], answer["entry"]) == ("outdated", theirs) and "changed" in answer["error"]
+    assert entries(admin_client) == [theirs]
+    # on what there is now, and without a version, it is taken
+    assert admin_client.put(url, json={"name": "Mine", "version": theirs["version"]}).get_json()["name"] == "Mine"
+    assert admin_client.put(url, json={"name": "Again"}).get_json()["explanation"] == "Theirs."
+
+
+def test_a_new_entry_has_no_version_to_name(admin_client):
+    assert admin_client.post(ENTRIES, json={**GAG, "version": "x"}).status_code == 400
+
+
+def test_an_edit_of_a_deleted_entry_says_who_deleted_it(admin_client, agent):
+    entry = add(admin_client, **GAG)
+    admin_client.delete(f"{ENTRIES}/{entry['id']}")
+    refused = admin_client.put(f"{ENTRIES}/{entry['id']}", json={"name": "Mine"})
+    answer = refused.get_json()
+    assert (refused.status_code, answer["code"]) == (404, "deleted")
+    assert "admin deleted this entry" in answer["error"] and "Dismissed" in answer["error"]
+
+    entry = add(admin_client, **GAG, spellings=["the lamp"])
+    words = [{"text": "That's no gag.", "origin": "brief"}]
+    agent.judge(verdict(agent.sent(lore_removal(agent.entry(entry["id"]), words=words)), "accept"))
+    refused = admin_client.put(f"{ENTRIES}/{entry['id']}", json={"name": "Mine"})
+    assert refused.status_code == 404 and refused.get_json()["code"] == "removed"
+    assert "suggestion" in refused.get_json()["error"]

@@ -143,3 +143,15 @@ def test_a_title_shows_a_gag_and_a_summary_does_not(agent, lore_clip):
     assert answer["code"] == "no_evidence" and {d["why"] for d in answer["dropped"]} == {"summary"}
     assert agent.sent(new_lore("fact", "Lamps", quoting(clips[0], "joke about", source="summary")))
     assert agent.sent(new_lore("gag", "The lamp", *(quoting(c, "the lamp", source="title") for c in clips)))
+
+
+def test_what_is_missing_is_called_missing(agent, lore_clip, add_lore):
+    clip = lore_clip("a", "the flunk")
+    good = new_lore("word", "Flunk", quoting(clip, "flunk"))
+    for value in ("", "  ", None):
+        assert agent.refused({**good, "reason": value})["error"] == "reason is required."
+    assert agent.refused({**good, "reason": 5})["error"] == "reason must be a text."
+    nothing = "Nothing it cites holds: it needs a quote that is in its clip, or a human's words."
+    for kind in ("word", "gag"):
+        answer = agent.refused(new_lore(kind, "x", quoting(clip, "never said"), explanation="x"))
+        assert (answer["code"], answer["error"]) == ("no_evidence", nothing)

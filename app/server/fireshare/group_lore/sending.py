@@ -15,6 +15,9 @@ from .models import (ACCEPTED, CHANGE, CLIPS, EXTEND, GAG, HAND, NEVER, NEW, NOT
                      LoreSuggestionWords)
 from .suggestions import Refused, as_set
 
+ENTRY = 'entry'  # the state of an overlap that is one
+TO_DO_WITH = {ENTRY: 'change {}', WAITING: 'extend {}', NOT_YET: 'return {} once there is new evidence',
+              NEVER: 'drop it, like {}'}  # when an item says the same as something in that state
 GAG_NIGHTS = 3
 MAX_ITEMS = 500
 MAX_RUN = 64
@@ -25,9 +28,15 @@ def _form(message):
 
 
 def _text(value, name):
-    if not isinstance(value, str) or not value.strip():
+    if value is None or isinstance(value, str) and not value.strip():
+        raise _form(f'{name} is required.')
+    if not isinstance(value, str):
         raise _form(f'{name} must be a text.')
     return value.strip()
+
+
+def _names(overlaps):
+    return ', '.join(f'"{o["name"]}"' for o in overlaps)
 
 
 def _list(value, name):
@@ -80,8 +89,8 @@ class Evidence:
 
     def must_hold(self):
         if not self.clips and not self.words:
-            raise Refused('no_evidence', 'Nothing it cites holds: it needs a quote that is in its clip'
-                                         f"{'' if self.gag else ', or'} a human's words.", dropped=self.dropped)
+            raise Refused('no_evidence', "Nothing it cites holds: it needs a quote that is in its clip, or a human's "
+                                         'words.', dropped=self.dropped)
 
     def later_than(self, moment):
         """(the Clips reviewed or skipped after `moment`, the words written after it)."""
@@ -139,7 +148,7 @@ class Send:
     def __init__(self, items, user):
         self.library, self.user = Library(), user
         # Only this send changes them from here on, and it changes these very objects.
-        self.entries = [(e, 'entry') for e in service.all_entries()] \
+        self.entries = [(e, ENTRY) for e in service.all_entries()] \
             + [(e, NEVER) for e in service.all_entries(deleted=HAND)]
         self.suggestions = suggestions.all_suggestions()
         self.refs = {i['ref']: None for i in items if isinstance(i.get('ref'), str)}  # -> the suggestion it became
@@ -413,9 +422,10 @@ class Send:
             if shared or (clips and 2 * len(clips) >= len(video_ids)):
                 overlaps.append(self._overlap(other, is_entry, state, shared, clips))
         if overlaps:
-            names = ', '.join(f'"{o["name"]}"' for o in overlaps)
-            raise Refused('overlap', f'It shares a spelling or half of its clips with {names}. Is it the same? Then '
-                                     'extend or change that one. If not, say in differs_from why.',
+            named = {state: _names([o for o in overlaps if o['state'] == state]) for state in TO_DO_WITH}
+            to_do = ', or '.join(TO_DO_WITH[state].format(names) for state, names in named.items() if names)
+            raise Refused('overlap', f'It shares a spelling or half of its clips with {_names(overlaps)}. Is it the '
+                                     f'same? Then {to_do}. If not, say in differs_from why.',
                           overlaps=overlaps, dropped=evidence.dropped)
 
     def _overlap(self, other, is_entry, state, spellings, clips):

@@ -81,3 +81,24 @@ def test_an_explanation_by_ref_counts_for_both(agent, clips, who_explains):
 def test_a_wrong_explanation_is_refused(agent, clips, differs):
     answer = agent.refused(fact("One", clips[0], differs_from=differs))
     assert answer["code"] == "form" and "differs_from" in answer["error"]
+
+
+def test_the_answer_says_what_can_be_done_with_what_is_there(agent, add_lore, clips):
+    def said_beside(name, how):
+        s = agent.sent(fact(name, spellings=[name], words=[{"text": name, "origin": "brief"}]))
+        if how:
+            agent.judge({"id": s["id"], "version": s["version"], "verdict": how})
+
+    add_lore("word", "Entry", spellings=["Entry"])
+    for name, how in (("Waits", None), ("Later", "not_yet"), ("Gone", "never")):
+        said_beside(name, how)
+
+    def advice(*spellings):
+        return agent.refused(fact("Another", clips[0], spellings=[*spellings]))["error"].split("Is it the same? ")[1]
+
+    otherwise = " If not, say in differs_from why."
+    assert advice("Entry") == 'Then change "Entry".' + otherwise
+    assert advice("Waits") == 'Then extend "Waits".' + otherwise
+    assert advice("Later") == 'Then return "Later" once there is new evidence.' + otherwise
+    assert advice("Gone") == 'Then drop it, like "Gone".' + otherwise
+    assert advice("Gone", "Waits", "Entry") == 'Then change "Entry", or extend "Waits", or drop it, like "Gone".' + otherwise

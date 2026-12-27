@@ -104,7 +104,7 @@ def test_who_may_not(client, user_client, admin_client, mint, method, url):
     # the token counts, not the session beside it
     assert call(admin_client, bearer(secret))[0] == 403
     assert call(user_client)[0] == (401 if url == SEND else 403)
-    assert call(client)[0] == 401
+    assert call(client)[0] == 401 and '"error"' in call(client)[1] and "API token" in call(client)[1]
     assert call(client, bearer("fsk_wrong"))[0] == 401
 
 
