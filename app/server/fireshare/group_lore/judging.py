@@ -145,7 +145,8 @@ def _accept(suggestion, raw, user):
         service.edit_entry(entry, _picked(suggestion, entry, parts, choose), user)
     now = service.parts_of(entry)
     at = utcnow() if entry.changed_at == before['changed_at_before'] else entry.changed_at
-    edited = bool(without) or any(as_set(now[p]) != as_set(v) for p, v in suggestion.parts.items())
+    proposed = {**before.get('entry_before', {}), **suggestion.parts}
+    edited = bool(without) or any(as_set(now[p]) != as_set(v) for p, v in proposed.items())
     if suggestion.type == REMOVAL:
         service.delete_entry(entry, user, SUGGESTION)
     else:

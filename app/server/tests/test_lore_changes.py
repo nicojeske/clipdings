@@ -227,3 +227,12 @@ def test_a_double_entry_goes_together_with_the_change_of_the_one_that_stays(agen
         agent.sent(lore_removal(entry, same_as=twin["id"]))
     assert [r["ok"] for r in agent.judge(verdict(adds, "accept"), verdict(goes, "accept"))] == [True, True]
     assert [e["explanation"] for e in agent.read()["entries"]] == ["The same, and it fell on Bo."]
+
+
+@pytest.mark.parametrize("parts,edited", [({}, False), ({"name": "The big lamp"}, True), ({"name": "The lamp"}, False)])
+def test_an_edit_of_another_part_while_accepting_counts_as_an_edit(agent, add_lore, clip, parts, edited):
+    entry = agent.entry(add_lore("fact", "The lamp", explanation="It fell on Ana.")["id"])
+    s = agent.sent(lore_change(entry, quoting(clip, "fell on Bo"), explanation="It fell on Bo."))
+    [result] = agent.judge(verdict(s, "accept", parts=parts))
+    assert result["entry"]["explanation"] == "It fell on Bo." and result["entry"]["name"] == parts.get("name", "The lamp")
+    assert result["suggestion"]["judged"]["edited"] is edited
