@@ -82,14 +82,37 @@ def test_an_entry_has_one_waiting_suggestion(agent, entry, clip, lore_clip):
 
 
 @pytest.mark.parametrize("how", ["not_yet", "never"])
-def test_the_same_change_or_a_removal_does_not_come_back_as_a_new_one(agent, entry, clip, lore_clip, how):
+def test_the_same_change_does_not_come_back_as_a_new_one(agent, entry, clip, lore_clip, how):
+    s = agent.sent(lore_change(entry, quoting(clip, "the lamp"), name="Lamps"))
+    agent.judge(verdict(s, how))
+    answer = agent.refused(lore_change(entry, quoting(lore_clip("b", "the lamp"), "the lamp"), name="Lamps"))
+    assert (answer["code"], answer["suggestion_id"]) == (how, s["id"])
+    assert '"Lamps"' in answer["error"]
+
+
+@pytest.mark.parametrize("how", ["not_yet", "never"])
+def test_a_removal_comes_back_as_a_new_one_only_on_another_ground(agent, entry, clip, lore_clip, add_lore, how):
+    twin, other_twin = (add_lore("fact", name, explanation="The same.")["id"] for name in ("Twin", "Triplet"))
     other = quoting(lore_clip("b", "the lamp"), "the lamp")
-    for first, again in ((lore_change(entry, quoting(clip, "the lamp"), name="Lamps"), lore_change(entry, other, name="Lamps")),
-                         (lore_removal(entry, quoting(clip, "the lamp")), lore_removal(entry, other))):
-        s = agent.sent(first)
+
+    def dismissed(item):
+        s = agent.sent(item)
         agent.judge(verdict(s, how))
-        answer = agent.refused(again)
-        assert (answer["code"], answer["suggestion_id"]) == (how, s["id"])
+        return s["id"]
+
+    def refused_for(item):
+        answer = agent.refused(item)
+        assert answer["code"] == how
+        return answer["suggestion_id"]
+
+    by_clip = dismissed(lore_removal(entry, quoting(clip, "the lamp"), words=[WORDS]))
+    assert refused_for(lore_removal(entry, quoting(clip, "fell on Bo"))) == by_clip  # a clip it rested on
+    assert refused_for(lore_removal(entry, words=[WORDS])) == by_clip
+    by_twin = dismissed(lore_removal(entry, same_as=twin))
+    assert refused_for(lore_removal(entry, other, same_as=twin)) == by_twin
+    dismissed(lore_removal(entry, same_as=other_twin))
+    dismissed(lore_removal(entry, quoting(clip, "the lamp"), other))
+    assert agent.sent(lore_removal(entry, words=[{**WORDS, "text": "It never fell."}]))
 
 
 def test_the_same_part_edited_meanwhile_demands_a_choice(agent, entry, clip, edit, admin_client):

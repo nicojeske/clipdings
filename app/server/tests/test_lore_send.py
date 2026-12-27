@@ -1,7 +1,7 @@
 """Sending Lore Suggestions: what a send stores, a trial, a run sent twice, and who may send."""
 import pytest
 
-from conftest import bearer, new_lore, quoting
+from conftest import bearer, new_lore, quoting, verdict
 
 SEND = "/api/lore/runs"
 READ = "/api/lore"
@@ -111,3 +111,17 @@ def test_an_admin_in_the_browser_reads_but_does_not_send(agent, admin_client):
     assert admin_client.get("/api/lore/suggestions").status_code == 200
     resp = admin_client.post(SEND, json={"run": "r", "items": []})
     assert resp.status_code == 401 and "API token" in resp.get_json()["error"]
+
+
+@pytest.mark.parametrize("how,code,hint", [("never", "never", "never"), ("not_yet", "not_yet", "Return")])
+def test_a_dismissed_new_entry_does_not_come_back_as_another_new_one(agent, how, code, hint, lore_clip):
+    words = [{"text": "Flo is the slow one.", "origin": "brief"}]
+    s = agent.sent(new_lore("fact", "Flo", words=words))
+    agent.judge(verdict(s, how))
+    explained = {"differs_from": {s["id"]: "It is another."}}
+    for again in (new_lore("fact", "Flo", words=words), new_lore("fact", " Flo ", words=words, **explained),
+                  new_lore("fact", "Flo", quoting(lore_clip("a", "slow"), "slow"))):
+        answer = agent.refused(again)
+        assert (answer["code"], answer["suggestion_id"]) == (code, s["id"])
+        assert '"Flo"' in answer["error"] and hint in answer["error"]
+    assert agent.sent(new_lore("fact", "Flo", words=words, explanation="Something else."))

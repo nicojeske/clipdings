@@ -167,6 +167,7 @@ class Send:
     def _new(self, item, ref):
         _only(item, ('type', 'parts', 'reason', 'clips', 'words', 'differs_from'), 'a new suggestion')
         parts = service.parse_parts(_parts(item))
+        self._must_be_another(NEW, None, lambda s: _same_parts(s.parts, parts))
         reason = _text(item.get('reason'), 'reason')
         evidence = Evidence(item, self.library, parts['kind'] == GAG)
         evidence.must_hold()
@@ -183,7 +184,7 @@ class Send:
         entry = self._entry_to_judge(item)
         now = service.parts_of(entry)
         parts, whole = _changed_parts(_parts(item), now)
-        self._must_be_another(entry, CHANGE, parts)
+        self._must_be_another(CHANGE, entry.id, lambda s: _same_parts(s.parts, parts))
         reason = _text(item.get('reason'), 'reason')
         evidence = Evidence(item, self.library, whole['kind'] == GAG, _removed_from(entry))
         evidence.must_hold()
@@ -196,7 +197,6 @@ class Send:
     def _removal(self, item, ref):
         _only(item, ('type', 'entry_id', 'entry_version', 'reason', 'same_as', 'clips', 'words'), 'a removal')
         entry = self._entry_to_judge(item)
-        self._must_be_another(entry, REMOVAL, {})
         reason, same_as = _text(item.get('reason'), 'reason'), item.get('same_as')
         if same_as is not None:
             if same_as == entry.id:
@@ -206,6 +206,7 @@ class Send:
         evidence = Evidence(item, self.library)
         if same_as is None:
             evidence.must_hold()
+        self._must_be_another(REMOVAL, entry.id, lambda s: _same_ground(s, same_as, evidence.clips, evidence.words))
         return self._add(LoreSuggestion(type=REMOVAL, entry_id=entry.id, same_as_id=same_as, parts={}, old={},
                                         reason=reason, differs={}, sent_at=utcnow()), evidence, ref, {})
 
@@ -233,6 +234,7 @@ class Send:
                                              'the dismissal, or with words written after it.', dropped=evidence.dropped)
         if state == WAITING and not more and (parts, reason) == (s.parts, s.reason):
             raise Refused('no_change', 'This adds nothing to the suggestion.', dropped=evidence.dropped)
+        self._must_not_become(s, parts, evidence)
         shown_in = {v for v, cs in cited.items() if any(c['source'] != SUMMARY for c in cs)} | set(evidence.clips)
         if s.type == NEW and kind == GAG:
             evidence.must_show_nights(shown_in, [*s.words, *evidence.words])
@@ -334,14 +336,31 @@ class Send:
             raise Refused('outdated', 'The entry was edited since it was read.')
         return entry
 
-    def _must_be_another(self, entry, kind, parts):
-        """Refuse the very change that was dismissed before, or a second removal of an entry."""
-        for s in self.suggestions:
-            if s.entry_id == entry.id and s.type == kind and s.state in (NOT_YET, NEVER) \
-                    and _same_parts(s.parts, parts):
-                raise Refused(s.state, 'This was dismissed as "never".' if s.state == NEVER else
-                              'This was dismissed as "not yet". Return that suggestion once there is new evidence.',
-                              suggestion_id=s.id)
+    def _must_be_another(self, type, entry_id, same, states=(NEVER, NOT_YET), own=None):
+        """Refuse what was dismissed before: a suggestion in `states` of the same type, for the same
+        entry, of which `same(suggestion)` is true. `own`: the one an item adds to."""
+        for state in states:
+            for s in self.suggestions:
+                if s is not own and (s.type, s.state) == (type, state) and entry_id in (None, s.entry_id) and same(s):
+                    name = suggestions.kind_and_name(s)['name']
+                    raise Refused(state, f'"{name}" was dismissed as "never" and stays away.' if state == NEVER else
+                                  f'"{name}" was dismissed as "not yet". Return that suggestion once there is new '
+                                  'evidence.', suggestion_id=s.id)
+
+    def _must_not_become(self, s, parts, evidence):
+        """Refuse more for a suggestion that makes another one of it that was dismissed. One that
+        returns must be no "never" even with the parts it had."""
+        entry_id = s.entry_id if s.type != NEW else None
+        clips = {c.video_id for c in s.clips} | set(evidence.clips)
+        words = [*(w.fields() for w in s.words), *evidence.words]
+
+        def same(other):
+            return _same_ground(other, s.same_as_id, clips, words) if s.type == REMOVAL \
+                else _same_parts(other.parts, parts)
+        if not _same_parts(parts, s.parts):
+            self._must_be_another(s.type, entry_id, same, own=s)
+        elif s.state == NOT_YET:
+            self._must_be_another(s.type, entry_id, same, (NEVER,), own=s)
 
     def _add(self, suggestion, evidence, ref, ahead):
         db.session.add(suggestion)
@@ -443,6 +462,14 @@ def _changed_parts(raw, now):
 
 def _same_parts(one, other):
     return {p: as_set(v) for p, v in one.items()} == {p: as_set(v) for p, v in other.items()}
+
+
+def _same_ground(removal, same_as, video_ids, words):
+    """Whether these are no other reasons to remove the entry than those `removal` had: the same
+    entry that says it too, or no Clip and no words that it doesn't cite."""
+    if same_as is not None:
+        return removal.same_as_id == same_as
+    return set(video_ids) <= {c.video_id for c in removal.clips} and all(_said_already(removal, w) for w in words)
 
 
 def _removed_from(entry):
