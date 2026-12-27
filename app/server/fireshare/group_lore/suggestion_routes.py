@@ -70,7 +70,7 @@ def count():
 def send():
     lock_writes()
     try:
-        answer = sending.run(request.json_body)
+        answer = sending.run(request.json_body, current_user)
     except ValueError as e:
         db.session.rollback()
         return jsonify(error=str(e)), 400

@@ -9,9 +9,9 @@ from datetime import datetime
 from .. import db
 from ..clock import as_utc, utcnow
 from . import service, suggestions
-from .evidence import Library, nights_of
-from .models import (ACCEPTED, CHANGE, GAG, HAND, NEVER, NEW, NOT_YET, ORIGINS, REMOVAL, SOURCES, SPEECH, SUMMARY,
-                     WAITING, LoreEntry, LoreRun, LoreSuggestion, LoreSuggestionClip, LoreSuggestionWords)
+from .evidence import Library, nights_of, reviewed_at
+from .models import (ACCEPTED, CHANGE, GAG, HAND, NEVER, NEW, NOT_YET, ORIGINS, REMOVAL, RETURN, SOURCES, SPEECH,
+                     SUMMARY, WAITING, LoreEntry, LoreRun, LoreSuggestion, LoreSuggestionClip, LoreSuggestionWords)
 from .suggestions import Refused, as_set
 
 GAG_NIGHTS = 3
@@ -79,8 +79,13 @@ class Evidence:
 
     def must_hold(self):
         if not self.clips and not self.words:
-            raise Refused('no_evidence', "Nothing it cites holds: it needs a quote that is in its clip, or a human's "
-                                         'words.', dropped=self.dropped)
+            raise Refused('no_evidence', 'Nothing it cites holds: it needs a quote that is in its clip'
+                                         f"{'' if self.gag else ', or'} a human's words.", dropped=self.dropped)
+
+    def later_than(self, moment):
+        """(the Clips reviewed or skipped after `moment`, the words written after it)."""
+        clips = {v for v in self.clips if (at := reviewed_at(v)) is not None and at > moment}
+        return clips, [w for w in self.words if w['written_at'] is not None and w['written_at'] > moment]
 
     def must_show_nights(self, video_ids, words):
         """A suggested gag rests on Clips of three Gaming nights, or on a human's words."""
@@ -130,8 +135,8 @@ def _moment(value):
 class Send:
     """The items of one run, checked and staged in the order they came."""
 
-    def __init__(self, items):
-        self.library = Library()
+    def __init__(self, items, user):
+        self.library, self.user = Library(), user
         # Only this send changes them from here on, and it changes these very objects.
         self.entries = [(e, 'entry') for e in service.all_entries()] \
             + [(e, NEVER) for e in service.all_entries(deleted=HAND)]
@@ -149,7 +154,8 @@ class Send:
         try:
             if ref is not None and (not isinstance(ref, str) or self.refs.get(ref)):
                 raise _form('ref must be a text that no other item of the send has.')
-            handlers = {NEW: self._new, CHANGE: self._change, REMOVAL: self._removal}
+            handlers = {NEW: self._new, CHANGE: self._change, REMOVAL: self._removal, 'extend': self._extend,
+                        RETURN: self._return, 'clips': self._clips}
             handler = handlers.get(item['type']) if isinstance(item.get('type'), str) else None
             if handler is None:
                 raise _form(f"type must be one of {', '.join(handlers)}.")
@@ -202,6 +208,106 @@ class Send:
             evidence.must_hold()
         return self._add(LoreSuggestion(type=REMOVAL, entry_id=entry.id, same_as_id=same_as, parts={}, old={},
                                         reason=reason, differs={}, sent_at=utcnow()), evidence, ref, {})
+
+    def _extend(self, item, ref):
+        return self._more(item, ref, WAITING)
+
+    def _return(self, item, ref):
+        return self._more(item, ref, NOT_YET)
+
+    def _more(self, item, ref, state):
+        """More for a suggestion in `state`: a waiting one is extended, a "not yet" waits again."""
+        _only(item, ('type', 'suggestion_id', 'version', 'parts', 'reason', 'clips', 'words', 'differs_from'),
+              'more for a suggestion')
+        s, entry = self._suggestion_as_read(item, state)
+        parts, old, kind = self._better_parts(s, entry, item)
+        reason = _text(item.get('reason', s.reason), 'reason')
+        evidence = Evidence(item, self.library, kind == GAG, _removed_from(entry) if entry else ())
+        cited = {c.video_id: c.citations for c in s.clips}
+        more = any(c not in cited.get(v, ()) for v, cs in evidence.clips.items() for c in cs) \
+            or any(not _said_already(s, w) for w in evidence.words)
+        dismissal = suggestions.last_judgement(s) if state == NOT_YET else suggestions.came_back_from(s)
+        later = evidence.later_than(dismissal.at) if dismissal else (set(), [])
+        if state == NOT_YET and not any(later):
+            raise Refused('no_new_evidence', 'A "not yet" returns only with a clip that was reviewed or skipped after '
+                                             'the dismissal, or with words written after it.', dropped=evidence.dropped)
+        if state == WAITING and not more and (parts, reason) == (s.parts, s.reason):
+            raise Refused('no_change', 'This adds nothing to the suggestion.', dropped=evidence.dropped)
+        shown_in = {v for v, cs in cited.items() if any(c['source'] != SUMMARY for c in cs)} | set(evidence.clips)
+        if s.type == NEW and kind == GAG:
+            evidence.must_show_nights(shown_in, [*s.words, *evidence.words])
+        differs, ahead = self._differs(item, ref)
+        differs = {**s.differs, **differs}
+        if s.type != REMOVAL:
+            self._must_differ(_added(parts, old), {*cited, *evidence.clips}, {*differs, s.entry_id}, evidence, own=s)
+
+        s.parts, s.old, s.reason, s.differs = parts, old, reason, differs
+        if state == NOT_YET:
+            for cited_before in (*s.clips, *s.words):
+                cited_before.new = False
+            suggestions.note(s, RETURN, self.user)
+        self._cite(s, evidence, *later)
+        db.session.flush()
+        self._taken(s, ref, ahead)
+        return {'suggestion_id': s.id, 'dropped': evidence.dropped}
+
+    def _suggestion_as_read(self, item, state):
+        """(the suggestion an item adds to, the entry it changes or removes or None); Refused when
+        it isn't in `state` any more, or not as the sender read it."""
+        s = suggestions.get(item.get('suggestion_id'))
+        if s is None:
+            raise Refused('unknown', 'There is no such suggestion.')
+        entry = self._entry({'entry_id': s.entry_id}) if s.type != NEW and s.state != ACCEPTED else None
+        gone = suggestions.why_gone(s)
+        if gone:
+            raise Refused('gone', gone)
+        if s.state != state:
+            raise Refused(s.state, {
+                WAITING: 'It waits still: extend it.', NOT_YET: 'It was dismissed as "not yet": return it once there is '
+                'new evidence.', NEVER: 'It was dismissed as "never" and stays away.',
+                ACCEPTED: 'It was accepted: suggest a change of its entry, or add clips to its gag.'}[s.state])
+        if not isinstance(item.get('version'), str):
+            raise _form('version must be the version of the suggestion that was read.')
+        if item['version'] != suggestions.version_of(s):
+            raise Refused('outdated', 'The suggestion or its entry changed since it was read.')
+        waiting = suggestions.waiting_on(entry.id) if entry else None
+        if waiting not in (None, s):
+            raise Refused(WAITING, 'Another suggestion waits for this entry, and an entry has one at most.',
+                          suggestion_id=waiting.id)
+        return s, entry
+
+    def _better_parts(self, s, entry, item):
+        """(parts, old, the kind the entry would have) of a suggestion with the parts of an item."""
+        if s.type == REMOVAL:
+            if 'parts' in item:
+                raise _form('A removal has no parts.')
+            return s.parts, s.old, None
+        raw = _parts(item) if 'parts' in item else {}
+        if s.type == NEW:
+            parts = service.parse_parts(raw, s.parts)
+            return parts, s.old, parts['kind']
+        now = service.parts_of(entry)
+        parts, whole = changed_parts({**s.parts, **raw}, now)
+        # New text was written on what the entry says now. The text of before may still stand
+        # against a hand edit, and then the admin has to choose.
+        old = {p: now[p] if p not in s.parts or as_set(v) != as_set(s.parts[p]) else s.old[p] for p, v in parts.items()}
+        return parts, old, whole['kind']
+
+    def _clips(self, item, ref):
+        """Clips that show an accepted gag join it at once, without an OK."""
+        _only(item, ('type', 'entry_id', 'clips'), 'clips for a gag')
+        if suggestions.get(item.get('entry_id')):
+            raise Refused('unknown', 'This is a suggestion, not an entry: extend or return it with the clips.')
+        entry = self._entry(item)
+        if entry.kind != GAG:
+            raise Refused('no_gag', 'Only a gag collects clips. Suggest a change of this entry.')
+        evidence = Evidence(item, self.library, True, _removed_from(entry))
+        evidence.must_hold()
+        listed = {c.video_id for c, _ in service.listed_clips(entry)}
+        if not [v for v, citations in evidence.clips.items() if service.add_clip(entry, v, citations, later=True)]:
+            raise Refused('no_change', 'The gag lists these clips already.', dropped=evidence.dropped)
+        db.session.flush()
+        return {'entry_id': entry.id, 'added': sorted(set(evidence.clips) - listed), 'dropped': evidence.dropped}
 
     def _entry(self, item):
         """The entry an item is about; Refused when it is gone."""
@@ -307,11 +413,22 @@ class Send:
             found['ref'] = next((r for r, i in self.refs.items() if i == other.id), None)
         return found
 
-    def _cite(self, suggestion, evidence):
+    def _cite(self, suggestion, evidence, later_clips=(), later_words=()):
+        """Stage the evidence beside what the suggestion cites already; `later_...`: what is new
+        evidence for one that came back."""
         for video_id, citations in evidence.clips.items():
-            suggestion.clips.append(LoreSuggestionClip(video_id=video_id, citations=_in_order(citations)))
+            clip = next((c for c in suggestion.clips if c.video_id == video_id), None)
+            if clip is None:
+                clip = LoreSuggestionClip(video_id=video_id, citations=[], new=False)
+                suggestion.clips.append(clip)
+            clip.citations = _in_order(clip.citations + [c for c in citations if c not in clip.citations])
+            clip.new = clip.new or video_id in later_clips
         for words in evidence.words:
-            suggestion.words.append(LoreSuggestionWords(**words))
+            said = _said_already(suggestion, words)
+            if said is None:
+                said = LoreSuggestionWords(**words, new=False)
+                suggestion.words.append(said)
+            said.new = said.new or words in later_words
 
 
 def _parts(item):
@@ -340,10 +457,18 @@ def _removed_from(entry):
 
 def _spellings_of(other, is_entry):
     """The spellings of an entry or a new suggestion, or those a change adds."""
-    if is_entry:
-        return other.spellings
-    before = {s.casefold() for s in other.old.get('spellings', ())}
-    return [s for s in other.parts.get('spellings', ()) if s.casefold() not in before]
+    return other.spellings if is_entry else _added(other.parts, other.old)
+
+
+def _added(parts, old):
+    before = {s.casefold() for s in old.get('spellings', ())}
+    return [s for s in parts.get('spellings', ()) if s.casefold() not in before]
+
+
+def _said_already(suggestion, words):
+    """The row of these words of a human, when the suggestion has them; else None."""
+    return next((w for w in suggestion.words if (w.text, w.origin, w.compilation, w.written_at) ==
+                 (words['text'], words['origin'], words['compilation'], words['written_at'])), None)
 
 
 def _in_order(citations):
@@ -359,7 +484,7 @@ def _without(ids, answer):
     return out
 
 
-def run(raw):
+def run(raw, user):
     """Check and stage the items of a send -> {run, trial, repeated, items: [answer]}. A trial
     stages nothing, and a run that was stored before is only answered again. `Refused` when that
     was another send under the same number, ValueError for a body that is no send."""
@@ -378,7 +503,7 @@ def run(raw):
         if before.digest != digest:
             raise Refused('run_used', f'Run {number} was sent before with other items.')
         return {'run': number, 'trial': False, 'repeated': True, 'items': before.answers}
-    send = Send(items)
+    send = Send(items, user)
     answers = [send.take(item) for item in items]
     if trial:
         db.session.rollback()

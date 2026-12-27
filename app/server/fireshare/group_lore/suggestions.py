@@ -66,6 +66,12 @@ def last_judgement(suggestion):
     return suggestion.judgements[-1] if suggestion.judgements else None
 
 
+def came_back_from(suggestion):
+    """The "not yet" that a waiting suggestion came back from, None for one that never did."""
+    returned = [i for i, j in enumerate(suggestion.judgements) if j.verdict == RETURN]
+    return suggestion.judgements[returned[-1] - 1] if returned and suggestion.state == WAITING else None
+
+
 def why_gone(suggestion):
     """Why a suggestion can neither wait nor be accepted, in words; None when it can."""
     if suggestion.state == COVERED:
@@ -194,8 +200,7 @@ def suggestions_json(suggestions):
 
 def _suggestion_json(s, videos):
     judged = last_judgement(s) if s.state != WAITING else None
-    returned = max((i for i, j in enumerate(s.judgements) if j.verdict == RETURN), default=None)
-    dismissal = s.judgements[returned - 1] if returned is not None and s.state == WAITING else None
+    dismissal = came_back_from(s)
     entry = service.get_entry(s.entry_id) if s.type == CHANGE and s.state != ACCEPTED else None
     clips = sorted((_clip_json(c, videos.get(c.video_id)) for c in s.clips),
                    key=lambda c: (c['recorded_at'] or c['uploaded_at'] or '', c['video_id']))

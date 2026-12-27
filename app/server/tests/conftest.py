@@ -525,3 +525,10 @@ def lore_change(entry, *clips, words=(), reason="It is said otherwise now.", dif
 def lore_removal(entry, *clips, words=(), reason="The clip says the opposite.", **more):
     return {"type": "removal", "entry_id": entry["id"], "entry_version": entry["version"], "reason": reason,
             "clips": list(clips), "words": list(words), **more}
+
+
+def lore_more(type, suggestion, *clips, **more):
+    """More for a suggestion as the agent read it. `type`: extend a waiting one, or return one
+    that was dismissed as "not yet"."""
+    return {"type": type, "suggestion_id": suggestion["id"], "version": suggestion["version"],
+            "clips": list(clips), **more}
