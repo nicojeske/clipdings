@@ -183,3 +183,13 @@ def test_undo_of_a_dismissal_whose_entry_was_edited_meanwhile(agent, entry, clip
     admin_client.put(f"{ENTRIES}/{entry['id']}", json={"explanation": "By hand."})
     [result] = agent.judge(verdict(dismissed["suggestion"], "undo"))  # it overwrites nothing, so it is done
     assert result["ok"] and result["suggestion"]["choose"] == ["explanation"]
+
+
+def test_a_change_whose_new_entry_was_undone_can_not_be_undone(agent, clip, lore_clip, admin_client):
+    new = agent.sent(new_lore("word", "Lamp", quoting(clip, "the lamp"), explanation="One."))
+    entry = agent.judge(verdict(new, "accept"))[0]["entry"]
+    change = agent.sent(lore_change(entry, quoting(lore_clip("b", "the lamp"), "the lamp"), explanation="Two."))
+    assert agent.judge(verdict(change, "accept", choose={"explanation": "now"}))[0]["ok"]  # only its clip
+    assert undo(agent, new["id"])["ok"]
+    [told] = agent.judge(verdict(agent.suggestion(change["id"]), "undo"))
+    assert told["code"] == "entry_changed" and "deleted" in told["error"]

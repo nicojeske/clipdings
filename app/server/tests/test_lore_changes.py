@@ -219,3 +219,11 @@ def test_a_dismissed_change_can_not_wait_beside_another_one(agent, entry, clip, 
     # it can be accepted; the other one goes on waiting
     assert agent.judge(verdict(agent.suggestion(first["id"]), "accept"))[0]["ok"]
     assert agent.suggestion(second["id"])["state"] == "waiting"
+
+
+def test_a_double_entry_goes_together_with_the_change_of_the_one_that_stays(agent, entry, clip, add_lore):
+    twin = agent.entry(add_lore("fact", "Twin", explanation="The same.")["id"])
+    adds, goes = agent.sent(lore_change(twin, quoting(clip, "the lamp"), explanation="The same, and it fell on Bo.")), \
+        agent.sent(lore_removal(entry, same_as=twin["id"]))
+    assert [r["ok"] for r in agent.judge(verdict(adds, "accept"), verdict(goes, "accept"))] == [True, True]
+    assert [e["explanation"] for e in agent.read()["entries"]] == ["The same, and it fell on Bo."]

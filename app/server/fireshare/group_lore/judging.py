@@ -95,7 +95,8 @@ def _must_be_current(suggestion, version, verdict):
     if state == ACCEPTED or version != suggestions.version_of(suggestion):
         raise Refused('judged', _what_happened(suggestion))
     if state == STATE_AFTER[verdict]:
-        raise Refused('judged', 'The suggestion waits already.' if state == WAITING else _what_happened(suggestion))
+        raise Refused(WAITING, 'The suggestion waits already.') if state == WAITING \
+            else Refused('judged', _what_happened(suggestion))
 
 
 def _must_be_able_to_wait(suggestion):
@@ -208,7 +209,9 @@ def _undo(suggestion, version):
 def _entry_as_accepted(suggestion, last):
     """The entry an accept made, changed or removed; Refused when somebody touched it since."""
     entry = service.get_entry(suggestion.entry_id, deleted=True)
-    if entry.deleted != (SUGGESTION if suggestion.type == REMOVAL else None):
+    if entry is None:  # it was new itself, and that was undone
+        by, what = None, 'deleted'
+    elif entry.deleted != (SUGGESTION if suggestion.type == REMOVAL else None):
         by, what = entry.deleted_by, 'deleted'
     elif entry.changed_at not in (last.at, last.changed_at_before):
         by, what = entry.changed_by, 'edited'

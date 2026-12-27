@@ -153,14 +153,14 @@ def _digest(value, length):
 
 def version_of(suggestion):
     """What a judgement names to say what the admin saw. It changes with everything that is judged,
-    the entry's own text included. The last 8 characters change only when somebody judges or the
+    the text of the entry to change or remove included. The last 8 characters change only when somebody judges or the
     agent brings the suggestion back: that is all an undo depends on (`same_judgement`)."""
     seen = [suggestion.state, suggestion.parts, suggestion.old, suggestion.reason, suggestion.differs,
             sorted([c.video_id, c.citations, c.new] for c in suggestion.clips),
             [[w.text, w.origin, w.compilation, iso(w.written_at), w.video_id, w.new] for w in suggestion.words]]
     if suggestion.state != ACCEPTED:
-        entries = [service.get_entry(i) for i in (suggestion.entry_id, suggestion.same_as_id)]
-        seen.append([service.parts_of(e) if e else None for e in entries])
+        entry = service.get_entry(suggestion.entry_id)
+        seen += [service.parts_of(entry) if entry else None, service.get_entry(suggestion.same_as_id) is not None]
     last = last_judgement(suggestion)
     return _digest(seen, 12) + _digest([last.verdict, iso(last.at)] if last else None, 8)
 

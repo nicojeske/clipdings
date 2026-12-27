@@ -48,10 +48,15 @@ def _admins_only(accepts):
     return wrapper
 
 
+def _hold_the_moment():
+    """Everything read from here on in this request is as of one moment, whoever writes meanwhile."""
+    db.session.execute(text('BEGIN'))
+
+
 @lore_suggestions_api.route('', methods=['GET'])
 @_admins_only(accepts_api_token)
 def read():
-    db.session.execute(text('BEGIN'))  # from the first read on, all of it is as of one moment
+    _hold_the_moment()
     entries = service.entries_json(service.all_entries(), admin=True)
     return jsonify(as_of=iso(utcnow()), entries=entries, corrected_words=corrected_words(), **suggestions.read_all())
 
@@ -59,6 +64,7 @@ def read():
 @lore_suggestions_api.route('/suggestions', methods=['GET'])
 @_admins_only(accepts_api_token)
 def read_suggestions():
+    _hold_the_moment()
     return jsonify(suggestions.read_all())
 
 

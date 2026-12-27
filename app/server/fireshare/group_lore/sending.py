@@ -125,11 +125,11 @@ class Evidence:
 def _moment(value):
     try:
         moment = datetime.fromisoformat(value)
-    except (TypeError, ValueError):
-        moment = None
-    if moment is None or moment.tzinfo is None:
-        raise _form('written_at must be an ISO time with a UTC offset.')
-    return as_utc(moment).replace(tzinfo=None)
+        if moment.tzinfo is not None:
+            return as_utc(moment).replace(tzinfo=None)
+    except (TypeError, ValueError, OverflowError):
+        pass
+    raise _form('written_at must be an ISO time with a UTC offset.')
 
 
 class Send:
@@ -182,7 +182,7 @@ class Send:
         _only(item, ('type', 'entry_id', 'entry_version', 'parts', 'reason', 'clips', 'words', 'differs_from'), 'a change')
         entry = self._entry_to_judge(item)
         now = service.parts_of(entry)
-        parts, whole = changed_parts(_parts(item), now)
+        parts, whole = _changed_parts(_parts(item), now)
         self._must_be_another(entry, CHANGE, parts)
         reason = _text(item.get('reason'), 'reason')
         evidence = Evidence(item, self.library, whole['kind'] == GAG, _removed_from(entry))
@@ -287,7 +287,7 @@ class Send:
             parts = service.parse_parts(raw, s.parts)
             return parts, s.old, parts['kind']
         now = service.parts_of(entry)
-        parts, whole = changed_parts({**s.parts, **raw}, now)
+        parts, whole = _changed_parts({**s.parts, **raw}, now)
         # New text was written on what the entry says now. The text of before may still stand
         # against a hand edit, and then the admin has to choose.
         old = {p: now[p] if p not in s.parts or as_set(v) != as_set(s.parts[p]) else s.old[p] for p, v in parts.items()}
@@ -381,10 +381,12 @@ class Send:
         """Refuse an item that shares a spelling, or half of its clips, with an entry or suggestion
         it neither names nor belongs to. `own`: the suggestion it extends."""
         ours = {s.casefold(): s for s in spellings}
+        # A suggestion that was named may have become an entry since.
+        named = {*named, *(s.entry_id for s in map(suggestions.get, named) if s is not None and s.type == NEW)}
         overlaps = []
         for other, state in [*self.entries, *((s, s.state) for s in self.suggestions if s.type != REMOVAL)]:
             is_entry = isinstance(other, LoreEntry)
-            if self._is_named(other, is_entry, named, own):
+            if other.id in named or other is own or (own is not None and not is_entry and own.id in other.differs):
                 continue
             shared = [ours[s.casefold()] for s in _spellings_of(other, is_entry) if s.casefold() in ours]
             clips = video_ids & {c.video_id for c in ([c for c, _ in service.listed_clips(other)] if is_entry
@@ -396,15 +398,6 @@ class Send:
             raise Refused('overlap', f'It shares a spelling or half of its clips with {names}. Is it the same? Then '
                                      'extend or change that one. If not, say in differs_from why.',
                           overlaps=overlaps, dropped=evidence.dropped)
-
-    def _is_named(self, other, is_entry, named, own):
-        if is_entry:
-            # A suggestion named earlier may have become this entry since.
-            return other.id in named or any(s and s.type == NEW and s.entry_id == other.id
-                                            for s in map(suggestions.get, named))
-        if other.id in named or other is own:
-            return True
-        return own is not None and own.id in other.differs
 
     def _overlap(self, other, is_entry, state, spellings, clips):
         found = {'of': 'entry' if is_entry else 'suggestion', 'id': other.id, **suggestions.kind_and_name(other),
@@ -437,7 +430,7 @@ def _parts(item):
     return item['parts']
 
 
-def changed_parts(raw, now):
+def _changed_parts(raw, now):
     """(the parts in `raw` that change an entry which is `now`, all parts it would have then)."""
     whole = service.parse_parts(raw, now)
     parts = {p: whole[p] for p in raw if as_set(whole[p]) != as_set(now[p])}
