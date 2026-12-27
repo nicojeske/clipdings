@@ -57,6 +57,8 @@ import ApiTokens from '../components/settings/ApiTokens'
 import GroupLore from '../components/settings/GroupLore'
 import EnrichmentSettings from '../components/settings/EnrichmentSettings'
 import { FORK_TABS_WITHOUT_SAVE, useLinkedTab } from '../components/settings/forkTabs'
+import { WaitingCount } from '../components/lore/WaitingCount'
+import { useWaitingCount } from '../components/lore/useWaitingCount'
 import SidebarPagesEditor from '../components/settings/SidebarPagesEditor'
 import RelinkMovedFilesDialog from '../components/settings/RelinkMovedFilesDialog'
 import { resolveSidebarPages, sidebarPagesPatch } from '../common/sidebarPages'
@@ -143,6 +145,8 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
   // Keyed rather than indexed: an index would point at a different pane
   // depending on which tabs this account is allowed to see.
   const [activeTab, setActiveTab] = useLinkedTab(isAdmin ? 'general' : 'security', visibleTabs)
+
+  const waitingLore = useWaitingCount(Boolean(isAdmin)) // Lore Suggestions, shown on their tab
 
   // If the visible set changes under us (permissions refreshed), fall back to a
   // tab that still exists instead of rendering an empty panel.
@@ -649,7 +653,7 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
             >
               {visibleTabs.map((t) => (
                 <option key={t.key} value={t.key}>
-                  {t.mobileLabel}
+                  {t.key === 'lore' && waitingLore ? `${t.mobileLabel} (${waitingLore})` : t.mobileLabel}
                 </option>
               ))}
             </NativeSelect>
@@ -674,7 +678,10 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
             }}
           >
             {visibleTabs.map((t) => (
-              <Tab key={t.key} value={t.key} label={t.label} />
+              <Tab
+                key={t.key} value={t.key} label={t.label}
+                {...(t.key === 'lore' && waitingLore && { icon: <WaitingCount n={waitingLore} />, iconPosition: 'end', sx: { justifyContent: 'flex-start', minHeight: 48 } })}
+              />
             ))}
           </Tabs>
         )}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  acceptLabel, batchOf, blockedBy, cardFor, judgementLabel, judgementOf, messageOf, newCard, pickText, proposedDraft, strikeClip, toggleEdit, undoOf,
+  acceptLabel, batchOf, blockedBy, cardFor, judgementLabel, judgementOf, messageOf, newCard, pickText, proposedDraft, strikeClip, toggleEdit, undoMessageOf, undoOf,
 } from './judging'
 import { readSuggestion } from './suggestionModel'
 
@@ -182,5 +182,22 @@ describe('undo', () => {
       { id: 'c', ok: true, suggestion: { id: 'c', version: 'vc' } },
     ]
     expect(undoOf(results)).toEqual([{ id: 'c', version: 'vc', verdict: 'undo' }, { id: 'a', version: 'va', verdict: 'undo' }])
+  })
+})
+
+describe('what undoing came to', () => {
+  const names = new Map([['a', 'Tall'], ['b', 'The lamp']])
+  it('needs no words when it worked', () => {
+    expect(undoMessageOf(names, [{ id: 'a', ok: true }])).toBeNull()
+  })
+  it('names what could not be undone, and why', () => {
+    const boss = { username: 'boss', display_name: 'Boss', name: 'Boss', avatar_url: null }
+    const judged = { at: '2026-12-02T12:00:00+00:00', by: boss, edited: false }
+    expect(undoMessageOf(names, [
+      { id: 'b', ok: false, code: 'entry_changed', error: 'Boss edited the entry since.' },
+      { id: 'a', ok: false, code: 'judged', error: 'e', suggestion: { ...tall, state: 'never', judged } },
+    ])).toBe('Could not undo "The lamp": Boss edited the entry since. Could not undo "Tall": Boss dismissed "Tall" as "never" on Dec 2, 2026.')
+    expect(undoMessageOf(new Map([['e1', 'The lamp']]), [{ entry_id: 'e1', ok: false, code: 'not_deleted', error: 'It is there.' }])).toBe(
+      'Could not undo "The lamp": It is there.')
   })
 })

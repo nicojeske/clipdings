@@ -1,23 +1,30 @@
 import React from 'react'
-import { GroupLoreService, PersonService } from '../../services'
+import { GroupLoreService } from '../../services'
 import { changedParts, newClipIds, partsOf } from './loreModel'
+import { isWaiting, readSuggestion } from './suggestionModel'
+import { waitingCount } from './useWaitingCount'
 
 const reason = (err) => err.response?.data?.error || 'Could not reach the server.'
+const MOST = 500 // judgements the server takes at once
 
-// Group Lore as the server has it, and the writes to it. Every write reads all of it again, since
-// the length of the note changes too and another admin may have been at work. A write gives what
-// the server answered, or null when it was refused; `error` then says why.
+// Group Lore and its suggestions as the server has them, and the writes to them. Every write reads
+// all of it again: the length of the note changes too, an edited entry can make a suggestion
+// disappear, and another admin may have been at work. A write gives what the server answered, or
+// null when it was refused; `error` then says why.
 export const useGroupLore = () => {
-  const [lore, setLore] = React.useState(null) // {entries, noteLength, persons}
+  const [raw, setRaw] = React.useState(null) // {entries, noteLength, persons, suggestions, deletedEntries}
   const [error, setError] = React.useState(null)
   const latest = React.useRef(0)
 
   const load = React.useCallback(async () => {
     const n = ++latest.current
     try {
-      const [{ data }, persons] = await Promise.all([GroupLoreService.get(), PersonService.list()])
+      const [{ data: lore }, { data }] = await Promise.all([GroupLoreService.get(), GroupLoreService.suggestions()])
       if (n !== latest.current) return
-      setLore({ entries: data.entries, noteLength: data.note.length, persons: persons.data.map(({ id, name }) => ({ id, name })) })
+      setRaw({
+        entries: lore.entries, noteLength: lore.note.length, persons: data.persons, suggestions: data.suggestions, deletedEntries: data.deleted_entries,
+      })
+      waitingCount.set(data.suggestions.filter(isWaiting).length)
     } catch (err) {
       if (n === latest.current) setError(reason(err))
     }
@@ -44,8 +51,31 @@ export const useGroupLore = () => {
       remove: (entry) => write(GroupLoreService.delete(entry.id)),
       removeClip: (entry, videoId) => write(GroupLoreService.removeClip(entry.id, videoId)),
       markSeen: (entry) => write(GroupLoreService.markSeen(entry.id, newClipIds(entry))),
+      // The results, one for each judgement. The suggestions are in their new state at once, the
+      // entries follow: the next one can be judged meanwhile.
+      judge: async (judgements) => {
+        const results = []
+        try {
+          for (let i = 0; i < judgements.length; i += MOST) {
+            const { data } = await GroupLoreService.judge(judgements.slice(i, i + MOST))
+            results.push(...data.results)
+            waitingCount.set(data.waiting)
+          }
+        } catch (err) {
+          setError(reason(err))
+          if (!results.length) return null
+        }
+        const now = new Map(results.filter((r) => 'suggestion' in r).map((r) => [r.id, r.suggestion]))
+        setRaw((all) => ({ ...all, suggestions: all.suggestions.flatMap((s) => (now.has(s.id) ? now.get(s.id) || [] : s)) }))
+        load()
+        return results
+      },
     }
   }, [load])
 
+  const lore = React.useMemo(
+    () => raw && { ...raw, suggestions: raw.suggestions.map((s) => readSuggestion(s, raw.entries, raw.persons)) },
+    [raw],
+  )
   return { lore, error, clearError: () => setError(null), reload: load, ...actions }
 }

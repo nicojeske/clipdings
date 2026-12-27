@@ -49,7 +49,7 @@ const LoreEntry = ({ entry, persons, target, draft, setDraft, onSaved, player, a
         >
           {deleting ? (
             <Box sx={{ width: '100%' }}>
-              <Confirm yes="Delete entry" onYes={remove} onNo={() => setDeleting(false)}>Delete this entry for good, with the clips it lists?</Confirm>
+              <Confirm yes="Delete entry" onYes={remove} onNo={() => setDeleting(false)}>Delete this entry? The agent won&apos;t suggest it again. You can take it back under Dismissed.</Confirm>
             </Box>
           ) : (
             <Button color="inherit" onClick={() => setDeleting(true)} sx={{ ...btn, ml: 'auto', color: danger }}>Delete</Button>

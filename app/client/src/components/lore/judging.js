@@ -145,3 +145,13 @@ export const messageOf = (suggestions, results, left = []) => {
   if (alone) return lines[0]
   return [`${results.length - refused.length} of ${suggestions.length + left.length} done.`, ...lines].join(' ')
 }
+
+// The same for the results of an undo; `names` maps the ids of what was undone.
+export const undoMessageOf = (names, results) =>
+  results
+    .filter((r) => !r.ok)
+    .map((r) => {
+      const name = names.get(r.id || r.entry_id)
+      return `Could not undo "${name}": ${r.code === 'judged' && r.suggestion?.judged ? fateOf({ ...r.suggestion, name }) : r.error}`
+    })
+    .join(' ') || null

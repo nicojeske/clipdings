@@ -6,12 +6,14 @@ import CloseIcon from '@mui/icons-material/Close'
 import OpenInNewIcon from '@mui/icons-material/OpenInNew'
 import PlayArrowIcon from '@mui/icons-material/PlayArrow'
 import { citationLabel, day, KINDS, playFrom, watchPath, wordsOrigin } from './loreModel'
+import { typeOf } from './suggestionModel'
 
 export const muted = '#FFFFFFB3'
 export const faint = '#FFFFFF80'
 export const NEW_COLOR = '#3EE07F'
 export const danger = '#FF7A86' // the theme's red is too dark to read on these pages
 export const btn = { ml: 0, px: 1.5, py: 0.75 }
+export const link = '#66B2FF'
 
 // A real button without a button's looks, for rows and words that can be clicked.
 export const plainButton = {
@@ -24,6 +26,8 @@ export const Tag = ({ color, children }) => (
     {children}
   </Box>
 )
+export const TypeTag = ({ s }) => <Tag color={typeOf(s).color}>{typeOf(s).label}</Tag>
+export const Key = ({ children }) => <Box component="kbd" aria-hidden sx={{ fontFamily: 'inherit', fontSize: 11, opacity: 0.65, ml: 0.75 }}>{children}</Box>
 export const KindTag = ({ kind }) => <Tag color={KINDS[kind].color}>{KINDS[kind].label}</Tag>
 export const Label = ({ children, sx }) => <Typography sx={{ fontSize: 12, color: faint, fontWeight: 600, mb: 0.5, ...sx }}>{children}</Typography>
 
@@ -57,12 +61,13 @@ const isPlaying = (cue, clip, c) =>
   Boolean(cue) && cue.clip.video_id === clip.video_id && cue.citation.time === c.time && cue.citation.quote === c.quote
 
 // A clip an entry lists, with its quotes; a click on one plays it. `playing` is what the
-// player is at (a cue). `onRemove` only where the clip can be removed.
-export const ClipCitations = ({ clip, onPlay, playing, onRemove }) => {
+// player is at (a cue). `onRemove` only where the clip can be removed, `onStrike` where it can be
+// struck out of what is accepted (`struck`: it is). `firstKey`: the number key of the first quote.
+export const ClipCitations = ({ clip, onPlay, playing, onRemove, onStrike, struck, firstKey }) => {
   const [asking, setAsking] = React.useState(false)
   const first = clip.citations[0]
   return (
-    <Box data-testid="lore-clip" sx={{ mb: 0.5 }}>
+    <Box data-testid="lore-clip" sx={{ mb: 0.5, ...(struck && { opacity: 0.5, textDecoration: 'line-through' }) }}>
       {clip.citations.map((c, i) => {
         const active = isPlaying(playing, clip, c)
         const cut = playFrom(c, clip.trim) === null
@@ -82,6 +87,7 @@ export const ClipCitations = ({ clip, onPlay, playing, onRemove }) => {
             <Typography component="span" sx={{ flex: 1, minWidth: 0, fontSize: 14, color: 'white', lineHeight: 1.4, overflowWrap: 'anywhere' }}>
               „{c.quote}“ {i === 0 && clip.new && <Tag color={NEW_COLOR}>new clip</Tag>} {c.source === 'summary' && <Tag color="#B2BAC2">from summary</Tag>}
             </Typography>
+            {firstKey + i <= 9 && <Key>{firstKey + i}</Key>}
           </Box>
         )
       })}
@@ -95,6 +101,9 @@ export const ClipCitations = ({ clip, onPlay, playing, onRemove }) => {
             <OpenInNewIcon sx={{ fontSize: 15 }} />
           </IconButton>
         </Tooltip>
+        {onStrike && (
+          <Button size="small" color="inherit" onClick={() => onStrike(clip)} sx={{ ml: 0, py: 0, minWidth: 0, fontSize: 12, color: faint }}>{struck ? 'Put back' : 'Leave out'}</Button>
+        )}
         {onRemove && (
           <Tooltip title="Wrong clip: remove it. The agent won't add it again.">
             <IconButton size="small" onClick={() => setAsking(true)} aria-label="Remove this clip" sx={iconSx}><CloseIcon sx={{ fontSize: 16 }} /></IconButton>
@@ -109,7 +118,7 @@ export const ClipCitations = ({ clip, onPlay, playing, onRemove }) => {
 export const HumanWords = ({ words }) =>
   words.map((w, i) => (
     <Box key={i} sx={{ borderRadius: '8px', bgcolor: '#CE93D81A', px: 1.5, py: 1, mb: 0.5 }}>
-      <Typography sx={{ fontSize: 14, color: 'white', overflowWrap: 'anywhere' }}>„{w.text}“</Typography>
+      <Typography sx={{ fontSize: 14, color: 'white', overflowWrap: 'anywhere' }}>„{w.text}“ {w.new && <Tag color={NEW_COLOR}>new</Tag>}</Typography>
       <Typography sx={{ fontSize: 12, color: '#CE93D8' }}>{wordsOrigin(w)}</Typography>
     </Box>
   ))
