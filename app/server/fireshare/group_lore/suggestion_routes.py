@@ -20,7 +20,7 @@ from ..api.upload_tokens import accepts_api_token, api_token_only
 from ..clock import iso, utcnow
 from ..corrections.service import lock_writes
 from ..library_api.tokens import TOKEN_PREFIX as LIBRARY_TOKEN
-from . import judging, sending, service, suggestions
+from . import judging, notice, sending, service, suggestions
 from .corrected_words import corrected_words
 
 lore_suggestions_api = Blueprint('lore_suggestions_api', __name__, url_prefix='/api/lore')
@@ -91,6 +91,8 @@ def send():
         db.session.rollback()
         return jsonify(error=str(e), code=e.code), 409
     db.session.commit()
+    if not answer['trial'] and not answer['repeated']:
+        notice.after_run(answer['items'])
     return jsonify(answer)
 
 

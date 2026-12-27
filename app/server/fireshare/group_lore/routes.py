@@ -13,6 +13,9 @@ PUT    /api/admin/group-lore/entries/<id>/clips/seen   {video_ids?: [id]}
        An admin has looked at these clips (left out: at all of the entry's) -> 200 entry. Send
        the ones that were shown: another may have joined meanwhile.
 
+POST   /api/admin/group-lore/test-webhook  {webhook_url}: a sample of the Discord message about new
+       Lore Suggestions, to this address -> {message}, 500 {error} when Discord didn't take it.
+
 An entry is {id, kind, name, explanation, spellings, misheard, persons: [{id, name}], clips, words,
 began: hand|suggestion, last_change: {at, by}, removed_clips}:
 - clips, oldest first: {video_id, title, recorded_at, uploaded_at, night, added_at, new, trim,
@@ -38,7 +41,7 @@ from flask_login import current_user
 from .. import db
 from ..api.decorators import demo_restrict, json_body, strict_admin_required
 from ..corrections.service import lock_writes
-from . import service, suggestions
+from . import notice, service, suggestions
 
 group_lore_admin = Blueprint('group_lore_admin', __name__, url_prefix='/api/admin/group-lore')
 
@@ -140,3 +143,17 @@ def mark_clips_seen(entry_id):
     service.mark_seen(entry, video_ids)
     db.session.commit()
     return _entry_json(entry)
+
+
+@group_lore_admin.route('/test-webhook', methods=['POST'])
+@strict_admin_required
+@demo_restrict
+@json_body
+def test_webhook():
+    url = request.json_body.get('webhook_url')
+    if not isinstance(url, str) or not url.strip():
+        return jsonify(error='Enter the webhook URL first.'), 400
+    result = notice.send_test(url.strip())
+    if result['status'] != 'success':
+        return jsonify(error=result['message']), 500
+    return jsonify(message='Test message sent.')
