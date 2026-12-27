@@ -100,7 +100,7 @@ def test_the_library_token_reads_the_lore_with_every_client(admin_client, client
     entry = add_lore("word", "Flunk", spellings=["Flunk"])
     lore = read(client, headers={**bearer(mint()["secret"]), "X-Fireshare-Client-Version": version})
     assert "**Flunk**" in lore["note"] and lore["terms"] == ["Flunk"] and lore["hash"]
-    del entry["removed_clips"]  # only an admin's to see
+    del entry["removed_clips"], entry["version"]  # only an admin's to see
     assert lore["entries"] == [entry]
 
 
