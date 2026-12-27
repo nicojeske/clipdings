@@ -6,7 +6,7 @@ import { btn } from './LoreParts'
 
 // Said where a fact is written, and where one is accepted.
 export const FACT_HINT = 'Facts reach Gemini, and so perhaps the summaries every friend can read.'
-const GAG_SPELLINGS_HINT = 'Not sent to speech recognition. Does the gag use a made-up word? Add that as a Word.'
+export const GAG_SPELLINGS_HINT = 'Not sent to speech recognition. Does the gag use a made-up word? Add that as a Word.'
 const SPELLINGS_HINT = 'Sent to speech recognition as Lore Terms.'
 
 const Texts = ({ label, value, onChange, helperText }) => (

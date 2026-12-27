@@ -55,6 +55,8 @@ import RateReviewIcon from '@mui/icons-material/RateReview'
 import VersionBox from './VersionBox'
 import ReleaseNotesDialog from '../modal/ReleaseNotesDialog'
 import { REVIEW_PERMISSIONS } from '../review/reviewQueue'
+import { WaitingBadge, WaitingCount } from '../lore/WaitingCount'
+import { useWaitingCount } from '../lore/useWaitingCount'
 
 const drawerWidth = 240
 const minimizedDrawerWidth = 57
@@ -276,6 +278,8 @@ function MainNavbar({
     const review = { title: 'Review', icon: <RateReviewIcon />, href: '/review', private: true, permAny: REVIEW_PERMISSIONS }
     return [...allPages.slice(0, insertAt), review, entry, ...allPages.slice(insertAt)]
   }, [currentUser?.username])
+
+  const waitingLore = useWaitingCount(Boolean(authenticated && isAdmin)) // Lore Suggestions, shown on Settings
 
   const showTopBar = isMobile || !PAGES_WITHOUT_TOP_BAR.includes(page)
 
@@ -517,7 +521,7 @@ function MainNavbar({
                   }}
                 >
                   <ListItemIcon sx={{ minWidth: open ? 34 : 0, '& svg': { fontSize: 21 } }}>
-                    {p.icon}
+                    {p.href === '/settings' && !open ? <WaitingBadge n={waitingLore}>{p.icon}</WaitingBadge> : p.icon}
                   </ListItemIcon>
                   <ListItemText
                     primary={p.title}
@@ -526,6 +530,7 @@ function MainNavbar({
                       fontWeight: 600,
                     }}
                   />
+                  {p.href === '/settings' && open && <WaitingCount n={waitingLore} />}
                 </ListItemButton>
               </ListItem>
             </React.Fragment>

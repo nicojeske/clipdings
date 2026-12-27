@@ -5,6 +5,7 @@ const entryUrl = (id) => `${BASE}/entries/${encodeURIComponent(id)}`
 
 // Group Lore, admin only. The shape of an entry stands in the server's group_lore/routes.py.
 // Everything that writes to an entry answers with it; a refusal is 400 or 404 {error}.
+// A suggestion and what a judgement can hold: docs/ApiTokens.md, "Lore Suggestions".
 const service = {
   // -> {note, terms, hash, entries}
   get() {
@@ -32,6 +33,18 @@ const service = {
   // An admin has looked at these new clips of the entry.
   markSeen(id, videoIds) {
     return Api().put(`${entryUrl(id)}/clips/seen`, { video_ids: videoIds })
+  },
+  // -> {persons, suggestions, deleted_entries}: the suggestions of every state
+  suggestions() {
+    return Api().get('/api/lore/suggestions')
+  },
+  // -> {waiting: how many}
+  waiting() {
+    return Api().get('/api/lore/suggestions/count')
+  },
+  // Each is judged on its own -> {waiting, results}, 200 also when all were refused. At most 500.
+  judge(judgements) {
+    return Api().post('/api/lore/judgements', { judgements })
   },
 }
 

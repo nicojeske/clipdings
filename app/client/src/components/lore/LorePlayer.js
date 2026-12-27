@@ -8,12 +8,14 @@ import { trimFromInfo } from '../enrichment/clipSeek'
 import usePlayableSources from '../player/usePlayableSources'
 import { playFrom } from './loreModel'
 
-// What plays: `cue` {clip, citation} or null. Every play() starts the citation anew.
+// What plays: `cue` {clip, citation, still} or null. Every play() starts the citation anew;
+// show() only goes there, for a player that is open from the start.
 export const useClipCue = () => {
   const [cue, setCue] = React.useState(null)
   const play = React.useCallback((clip, citation) => setCue({ clip, citation }), [])
+  const show = React.useCallback((clip, citation) => setCue({ clip, citation, still: true }), [])
   const stop = React.useCallback(() => setCue(null), [])
-  return { cue, play, stop }
+  return { cue, play, show, stop }
 }
 
 let volume = 0.4 // kept from one clip to the next
@@ -49,7 +51,8 @@ export const ClipVideo = ({ cue, sx }) => {
     if (!video || !src) return undefined
     const go = () => {
       video.currentTime = playFrom(cue.citation, trimFromInfo(details.info)) || 0
-      video.play().catch(() => {}) // the browser may want a click first
+      if (cue.still) video.pause()
+      else video.play().catch(() => {}) // the browser may want a click first
     }
     video.volume = volume
     if (video.readyState >= 1) go()

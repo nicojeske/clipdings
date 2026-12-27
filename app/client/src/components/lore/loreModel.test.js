@@ -44,6 +44,31 @@ describe('the sections of a page', () => {
   })
 })
 
+describe('what waits', () => {
+  const lamp = entry('lamp', 'gag', [ana])
+  const bet = entry('bet', 'gag', [ana, bo])
+  const news = entry('news', 'fact', [cy], { type: 'new' })
+  const change = entry('change', 'gag', [cy], { type: 'change', current: bet })
+  const pages = lorePages([lamp, bet], [ana, bo, cy], [news, change])
+
+  it('stands on the page where it would land: a change where its entry is', () => {
+    expect(pages.map((p) => p.waiting.map((s) => s.id))).toEqual([['change'], ['change'], ['news'], []])
+  })
+  it('makes a page one to start on', () => {
+    expect(startPage(lorePages([], [ana, cy], [news])).key).toBe(3)
+  })
+  it('has a new one after the entries of its kind, also where there are none yet', () => {
+    const shape = (p) => sections(p.entries, p.waiting).map((x) => [x.title, x.entries.map((e) => e.id), x.waiting.map((s) => s.id)])
+    expect(shape(pages[2])).toEqual([['Facts', [], ['news']]])
+    expect(shape(pages[0])).toEqual([['Gags', ['lamp', 'bet'], []]])
+  })
+  it('is found by the search too', () => {
+    const found = searchPages(pages, 'news')
+    expect(found.map((p) => [p.title, p.entries, p.waiting.map((s) => s.id)])).toEqual([['Cy', [], ['news']]])
+    expect(searchPages(pages, 'change').map(ids)).toEqual([['bet'], ['bet']])
+  })
+})
+
 describe('the search', () => {
   const pages = lorePages(
     [
@@ -102,6 +127,14 @@ describe('editing an entry', () => {
 
 describe('what an entry rests on', () => {
   const clip = (id, isNew = false) => ({ video_id: id, new: isNew })
+  const on = (id, night) => ({ ...clip(id), night })
+  it('counts the Gaming nights of its clips', () => {
+    const text = (...clips) => evidenceText(entry('a', 'gag', [], { clips }))
+    expect(text(on('v', '2026-05-01'), on('w', '2026-05-01'), on('x', '2026-05-09'))).toBe('3 clips, 2 nights')
+    expect(text(on('v', '2026-05-01'))).toBe('1 clip, 1 night')
+    expect(text(on('v', '2026-05-01'), on('w', null))).toBe('2 clips, 1 night')
+    expect(text(on('v', null))).toBe('1 clip')
+  })
   it('in one line', () => {
     expect(evidenceText(entry('a', 'gag', [], { clips: [clip('v')] }))).toBe('1 clip')
     expect(evidenceText(entry('a', 'gag', [], { clips: [clip('v'), clip('w')] }))).toBe('2 clips')
