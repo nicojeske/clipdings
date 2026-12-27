@@ -9,10 +9,10 @@ from datetime import datetime
 from sqlalchemy.orm import joinedload, selectinload
 
 from .. import db
-from ..clock import iso, utcnow
+from ..clock import gaming_night, iso, utcnow
 from ..models import Video
 from ..persons import Person
-from .models import GAG, HAND, KINDS, SUMMARY, TITLE, WORD, LoreClip, LoreEntry, LoreWords, RemovedLoreClip
+from .models import GAG, HAND, KINDS, SUMMARY, TITLE, WORD, LoreClip, LoreEntry, LoreWords, RemovedLoreClip, new_id
 
 MAX_NAME = 200
 EMPTY = {'kind': None, 'name': '', 'explanation': '', 'spellings': [], 'misheard': [], 'person_ids': []}
@@ -73,18 +73,19 @@ def parts_of(entry):
 
 # ---- writing ----
 
-def _write(entry, parts, user):
+def write_parts(entry, parts, changed_at, changed_by_id):
+    """Stage: the entry has these parts, and somebody changed it last then."""
     for key in ('kind', 'name', 'explanation', 'spellings', 'misheard'):
         setattr(entry, key, parts[key])
     entry.persons = [p for p in Person.query.all() if p.id in parts['person_ids']]
-    entry.changed_at, entry.changed_by_id = utcnow(), user.id
+    entry.changed_at, entry.changed_by_id = changed_at, changed_by_id
 
 
-def add_entry(raw, user, began=HAND):
+def add_entry(raw, user, began=HAND, entry_id=None):
     """Stage a new entry with the parts in `raw`; LoreError when its form is wrong."""
     parts = parse_parts(raw)
-    entry = LoreEntry(began=began)
-    _write(entry, parts, user)
+    entry = LoreEntry(id=entry_id or new_id(), began=began)
+    write_parts(entry, parts, utcnow(), user.id)
     db.session.add(entry)
     db.session.flush()
     return entry
@@ -95,13 +96,19 @@ def edit_entry(entry, raw, user):
     A change that changes nothing leaves who changed the entry last alone."""
     parts = parse_parts(raw, parts_of(entry))
     if parts != parts_of(entry):
-        _write(entry, parts, user)
+        write_parts(entry, parts, utcnow(), user.id)
         db.session.flush()
 
 
-def delete_entry(entry):
-    """Stage the deletion of an entry with all that hangs on it."""
-    db.session.delete(entry)
+def delete_entry(entry, user, how=HAND):
+    """Stage the deletion of an entry, by hand or by accepting a suggestion. Nobody reads it any
+    more, but it stays stored with all that hangs on it, for `restore_entry`."""
+    entry.deleted, entry.deleted_at, entry.deleted_by_id = how, utcnow(), user.id
+
+
+def restore_entry(entry):
+    """Stage: a deleted entry is back as it was."""
+    entry.deleted = entry.deleted_at = entry.deleted_by_id = None
 
 
 # ---- clips and human's words ----
@@ -124,7 +131,7 @@ def add_clip(entry, video_id, citations, later=False):
     """Stage: the entry lists the Clip with `citations` ([{quote, source, time}], checked by the
     caller; a title has no time). One it lists already gets the citations it lacks. `later`: it
     joins an accepted entry, and is marked until an admin has looked. LoreError for a Clip an
-    admin removed from the entry."""
+    admin removed from the entry. Returns the citations it didn't have before."""
     if any(r.video_id == video_id for r in entry.removed_clips):
         raise LoreError('An admin removed this clip from the entry.')
     clip = next((c for c in entry.clips if c.video_id == video_id), None)
@@ -133,13 +140,23 @@ def add_clip(entry, video_id, citations, later=False):
         entry.clips.append(clip)
     new = [{'time': None if c['source'] == TITLE else c.get('time'), 'quote': c['quote'], 'source': c['source']}
            for c in citations]
-    clip.citations = clip.citations + [c for c in new if c not in clip.citations]
+    added = [c for c in new if c not in clip.citations]
+    clip.citations = clip.citations + added
+    return added
 
 
-def add_words(entry, text, origin, compilation=None, written_at=None, video_id=None):
+def take_citations(entry, video_id, citations):
+    """Stage: the entry loses these citations of the Clip, and the Clip once it has none left."""
+    for clip in [c for c in entry.clips if c.video_id == video_id]:
+        clip.citations = [c for c in clip.citations if c not in citations]
+        if not clip.citations:
+            entry.clips.remove(clip)
+
+
+def add_words(entry, text, origin, compilation=None, written_at=None, video_id=None, suggestion_id=None):
     """Stage: the entry rests on a human's words. `origin`: brief, review_note or caption."""
     entry.words.append(LoreWords(text=text, origin=origin, compilation=compilation, written_at=written_at,
-                                 video_id=video_id))
+                                 video_id=video_id, suggestion_id=suggestion_id))
 
 
 def remove_clip(entry, video_id, user):
@@ -171,27 +188,44 @@ def forget_clip(video_id):
 
 # ---- reading ----
 
-def get_entry(entry_id):
-    return db.session.get(LoreEntry, entry_id)
+def get_entry(entry_id, deleted=False):
+    """The entry with this id, or None; one that was deleted only with `deleted`."""
+    entry = db.session.get(LoreEntry, entry_id) if entry_id else None
+    return entry if entry is not None and (deleted or entry.deleted is None) else None
+
+
+def version_of(entry):
+    """Changes with every part of the entry, so that a sender can name what it has read."""
+    return hashlib.sha256(json.dumps(parts_of(entry), sort_keys=True).encode('utf-8')).hexdigest()[:16]
 
 
 def _in_order(entries):
     return sorted(entries, key=lambda e: (KINDS.index(e.kind), e.name.casefold(), e.id))
 
 
-def all_entries():
-    """Every entry, by kind and name, in the order readers get them."""
-    return _in_order(LoreEntry.query.options(
+def all_entries(deleted=None):
+    """Every entry, by kind and name, in the order readers get them; or, with HAND or SUGGESTION,
+    those deleted that way."""
+    return _in_order(LoreEntry.query.filter(LoreEntry.deleted == deleted).options(
         *(selectinload(part) for part in (LoreEntry.persons, LoreEntry.clips, LoreEntry.words,
                                           LoreEntry.removed_clips, LoreEntry.changed_by))).all())
 
 
-def _clip_json(clip, citations, video):
-    return {'video_id': clip.video_id, **_title(video),
+def night_of(video):
+    """The Gaming night a Clip belongs to: by its recording, else its upload; None without either."""
+    when = (video.recorded_at or video.created_at) if video else None
+    return gaming_night(when) if when else None
+
+
+def clip_info(video_id, video, admin=False):
+    """A listed Clip; `admin` adds `trim` and `night`, its Gaming night."""
+    info = {'video_id': video_id, **_title(video),
             'recorded_at': iso(video.recorded_at) if video else None,
-            'uploaded_at': iso(video.created_at) if video else None,
-            'added_at': iso(clip.added_at),
-            'citations': citations}
+            'uploaded_at': iso(video.created_at) if video else None}
+    if admin:
+        night = night_of(video)
+        info.update(trim=_trim(video), night=night.isoformat() if night else None)
+    return info
 
 
 def _trim(video):
@@ -206,8 +240,8 @@ def _title(video):
 
 
 def entries_json(entries, admin=False):
-    """The entries as the library API gives them. `admin` adds what only the pages need: `new` and
-    `trim` on each clip, and `removed_clips`."""
+    """The entries as the library API gives them. `admin` adds what only an admin sees: `new`,
+    `trim` and `night` on each clip, `removed_clips`, `version` and, for a deleted one, `deleted`."""
     ids = {c.video_id for e in entries for c in [*e.clips, *(e.removed_clips if admin else [])]}
     videos = {v.video_id: v for v in Video.query.filter(Video.video_id.in_(ids)).options(joinedload(Video.info))}
 
@@ -219,13 +253,14 @@ def entries_json(entries, admin=False):
     for e in entries:
         clips = []
         for clip, citations in sorted(listed_clips(e), key=when):
-            clips.append(_clip_json(clip, citations, videos.get(clip.video_id)))
+            clips.append({**clip_info(clip.video_id, videos.get(clip.video_id), admin), 'added_at': iso(clip.added_at),
+                          'citations': citations})
             if admin:
-                clips[-1].update(new=clip.unseen, trim=_trim(videos.get(clip.video_id)))
+                clips[-1]['new'] = clip.unseen
         entry = {
             'id': e.id, 'kind': e.kind, 'name': e.name, 'explanation': e.explanation,
             'spellings': e.spellings, 'misheard': e.misheard,
-            'persons': [{'id': p.id, 'name': p.name} for p in _by_name(e.persons)],
+            'persons': [{'id': p.id, 'name': p.name} for p in by_name(e.persons)],
             'clips': clips,
             'words': [{'text': w.text, 'origin': w.origin, 'compilation': w.compilation,
                        'written_at': iso(w.written_at), 'video_id': w.video_id} for w in e.words],
@@ -236,13 +271,18 @@ def entries_json(entries, admin=False):
             entry['removed_clips'] = [
                 {'video_id': r.video_id, **_title(videos.get(r.video_id)), 'removed_at': iso(r.removed_at),
                  'removed_by': r.removed_by.mention_json() if r.removed_by else None} for r in e.removed_clips]
+            entry['version'] = version_of(e)
+            if e.deleted:
+                entry['deleted'] = {'at': iso(e.deleted_at),
+                                    'by': e.deleted_by.mention_json() if e.deleted_by else None}
         out.append(entry)
     return out
 
 
 def entries_of_clip(video_id):
     """The entries that list the Clip, by kind and name."""
-    entries = LoreEntry.query.join(LoreClip).filter(LoreClip.video_id == video_id).all()
+    entries = LoreEntry.query.join(LoreClip).filter(LoreClip.video_id == video_id,
+                                                    LoreEntry.deleted.is_(None)).all()
     return [e for e in _in_order(entries) if _listed(e, video_id)]
 
 
@@ -257,7 +297,7 @@ def context_section(video):
     return out
 
 
-def _by_name(persons):
+def by_name(persons):
     return sorted(persons, key=lambda p: (p.name.casefold(), p.id))
 
 
@@ -283,7 +323,7 @@ def _note(entries):
     entries without a Person. Every entry stands once."""
     groups = {}
     for entry in entries:
-        groups.setdefault(tuple((p.name, p.id) for p in _by_name(entry.persons)), []).append(entry)
+        groups.setdefault(tuple((p.name, p.id) for p in by_name(entry.persons)), []).append(entry)
 
     def place(persons):
         return (not persons, len(persons) > 1, [(name.casefold(), i) for name, i in persons])

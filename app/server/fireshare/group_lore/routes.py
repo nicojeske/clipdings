@@ -15,14 +15,19 @@ PUT    /api/admin/group-lore/entries/<id>/clips/seen   {video_ids?: [id]}
 
 An entry is {id, kind, name, explanation, spellings, misheard, persons: [{id, name}], clips, words,
 began: hand|suggestion, last_change: {at, by}, removed_clips}:
-- clips, oldest first: {video_id, title, recorded_at, uploaded_at, added_at, new, trim,
+- clips, oldest first: {video_id, title, recorded_at, uploaded_at, night, added_at, new, trim,
   citations: [{time: seconds|null, quote, source: speech|title|summary}]}. `added_at` null: it was
   there when the entry was accepted, else the agent added it then; `new`: no admin has looked yet.
   `trim` {start, end|null}: what a trimmed clip still plays, else null; citations keep the times
   of the whole clip.
+  `night`: the date of its Gaming night, which lasts until 6 am.
 - words, a human's: {text, origin: brief|review_note|caption, compilation, written_at, video_id}.
 - removed_clips: {video_id, title, removed_at, removed_by}.
-The library API gives the same entries without `new`, `trim` and `removed_clips`.
+- version: changes with every part of the entry; an agent names it when it suggests a change.
+The library API gives the same entries without `night`, `new`, `trim`, `removed_clips` and `version`.
+
+An edit that covers a waiting Lore Suggestion makes it disappear, and so does a deletion. The
+deletion is kept as a "never": /api/lore lists the entry and can take it back.
 
 Parts to write: {kind: person|fact|gag|word, name, explanation, spellings: [text], misheard: [text],
 person_ids: [int]}. 400 {error} says what is wrong with them, 404 {error} for an unknown entry.
@@ -33,7 +38,7 @@ from flask_login import current_user
 from .. import db
 from ..api.decorators import demo_restrict, json_body, strict_admin_required
 from ..corrections.service import lock_writes
-from . import service
+from . import service, suggestions
 
 group_lore_admin = Blueprint('group_lore_admin', __name__, url_prefix='/api/admin/group-lore')
 
@@ -88,6 +93,7 @@ def edit_entry(entry_id):
     if entry is None:
         return _not_found()
     service.edit_entry(entry, request.json_body, current_user)
+    suggestions.entry_edited(entry, current_user)
     db.session.commit()
     return _entry_json(entry)
 
@@ -100,7 +106,7 @@ def delete_entry(entry_id):
     entry = service.get_entry(entry_id)
     if entry is None:
         return _not_found()
-    service.delete_entry(entry)
+    service.delete_entry(entry, current_user)
     db.session.commit()
     return '', 204
 

@@ -7,6 +7,7 @@
   (see _run_scan_command in fireshare.api.upload)
 """
 import json
+import re
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
@@ -401,3 +402,134 @@ def cite_words(app):
             service.add_words(service.get_entry(entry["id"]), text, **fields)
             db.session.commit()
     return _cite
+
+
+@pytest.fixture
+def lore_clip(app):
+    """lore_clip(title, said="", night=1, summary=None, reviewed=None, uploaded=False) -> video_id
+    of a Clip in the library, without a video file. `said`: its Transcript, one word per second,
+    or {speaker: [(word, start)]} (a word lasts a second, or until the Speaker's next one); `night`: recorded on the evening of that day of May 2026
+    (`uploaded`: nobody knows when it was recorded, it was uploaded then); `reviewed`: marked
+    reviewed at this naive UTC datetime."""
+    from datetime import datetime
+    counter = iter(range(1, 1000))
+
+    def make(title, said="", night=1, summary=None, reviewed=None, uploaded=False):
+        from fireshare import db
+        from fireshare.enrichment.models import EnrichmentStep
+        from fireshare.models import Video, VideoInfo
+        from fireshare.review import Review
+        video_id = f"{next(counter):032x}"
+        evening = night if isinstance(night, datetime) else datetime(2026, 5, night, 19)
+        spoken = said if isinstance(said, dict) else {"speaker_0": [(w, float(i)) for i, w in enumerate(said.split())]}
+        words = sorted(({"text": w, "start": at, "end": min([at + 1.0, *(n for _, n in line if n > at)]), "speaker": s}
+                        for s, line in spoken.items() for w, at in line), key=lambda w: w["start"])
+        with app.app_context():
+            db.session.add(Video(video_id=video_id, extension=".mp4", path=f"clips/{video_id}.mp4", available=True,
+                                 created_at=evening, updated_at=evening, recorded_at=None if uploaded else evening))
+            db.session.add(VideoInfo(video_id=video_id, title=title, duration=60.0, private=False))
+            db.session.add(EnrichmentStep(video_id=video_id, step="scribe", status="done", output={
+                "language": "de", "speakers": sorted(spoken), "turns": [], "words": words, "laughter": []}))
+            if summary:
+                db.session.add(EnrichmentStep(video_id=video_id, step="gemini", status="done",
+                                              output={"summary": summary, "visual_summary": ""}))
+            if reviewed:
+                db.session.add(Review(video_id=video_id, state="reviewed", at=reviewed))
+            db.session.commit()
+        return video_id
+    return make
+
+
+class LoreAgent:
+    """The desktop's side of Lore Suggestions: calls with the API token of an admin."""
+
+    def __init__(self, client, secret):
+        self.client, self.headers, self.runs = client, bearer(secret), iter(range(1, 1000))
+
+    def post(self, url, body):
+        resp = self.client.post(url, json=body, headers=self.headers)
+        assert resp.status_code == 200, resp.get_data(as_text=True)
+        return resp.get_json()
+
+    def send(self, *items, run=None, trial=False):
+        """Send the items as one run -> the answer to each. A trial goes first and must give the
+        same answers, except for the ids of suggestions that this very send makes."""
+        body = {"run": run or f"run-{next(self.runs)}", "items": list(items)}
+        tried = self.post("/api/lore/runs", {**body, "trial": True})["items"]
+        if trial:
+            return tried
+        before = {s["id"] for s in self.read()["suggestions"]}
+        answers = self.post("/api/lore/runs", body)["items"]
+        made = {a["suggestion_id"] for a in answers if a["ok"] and "suggestion_id" in a} - before
+        assert tried == json.loads(re.sub("|".join(f'"{i}"' for i in made) or "$^", "null", json.dumps(answers)))
+        return answers
+
+    def refused(self, item):
+        """Send one item that must be refused -> the answer; nothing is stored of it."""
+        before = self.read()
+        [answer] = self.send(item)
+        assert answer["ok"] is False and answer["error"], answer
+        assert self.read() == before
+        return answer
+
+    def sent(self, item):
+        """Send one item that must be taken -> the suggestion as it is read afterwards."""
+        [answer] = self.send(item)
+        assert answer["ok"], answer
+        return self.suggestion(answer["suggestion_id"])
+
+    def judge(self, *judgements):
+        return self.post("/api/lore/judgements", {"judgements": list(judgements)})["results"]
+
+    def read(self):
+        """All an agent reads, without the moment it is from: two reads compare equal."""
+        resp = self.client.get("/api/lore", headers=self.headers)
+        assert resp.status_code == 200, resp.get_data(as_text=True)
+        return {k: v for k, v in resp.get_json().items() if k != "as_of"}
+
+    def suggestion(self, suggestion_id):
+        return next((s for s in self.read()["suggestions"] if s["id"] == suggestion_id), None)
+
+    def entry(self, entry_id):
+        return next((e for e in self.read()["entries"] if e["id"] == entry_id), None)
+
+
+@pytest.fixture
+def agent(app, admin_client):
+    secret = admin_client.post("/api/account/upload-tokens", json={"name": "desktop"}).get_json()["token"]["secret"]
+    return LoreAgent(app.test_client(), secret)
+
+
+def quoting(video_id, quote, source="speech", **more):
+    """One cited Clip of a suggestion."""
+    return {"video_id": video_id, "citations": [{"quote": quote, "source": source, **more}]}
+
+
+def new_lore(kind, name, *clips, words=(), reason="It keeps coming up.", differs_from=None, **parts):
+    """A new Lore Suggestion, as an agent sends it."""
+    parts = {"kind": kind, "name": name, "explanation": "What it means.", **parts}
+    return {"type": "new", "parts": parts, "reason": reason, "clips": list(clips), "words": list(words),
+            **({} if differs_from is None else {"differs_from": differs_from})}
+
+
+def verdict(suggestion, verdict, **more):
+    """A judgement of a suggestion as somebody saw it."""
+    return {"id": suggestion["id"], "version": suggestion["version"], "verdict": verdict, **more}
+
+
+def lore_change(entry, *clips, words=(), reason="It is said otherwise now.", differs_from=None, **parts):
+    """A change of some parts of an entry (as `LoreAgent.entry` read it), as an agent sends it."""
+    return {"type": "change", "entry_id": entry["id"], "entry_version": entry["version"], "parts": parts,
+            "reason": reason, "clips": list(clips), "words": list(words), "differs_from": differs_from or {}}
+
+
+def lore_removal(entry, *clips, words=(), reason="The clip says the opposite.", **more):
+    return {"type": "removal", "entry_id": entry["id"], "entry_version": entry["version"], "reason": reason,
+            "clips": list(clips), "words": list(words), **more}
+
+
+def lore_more(type, suggestion, *clips, **more):
+    """More for a suggestion as the agent read it. `type`: extend a waiting one, or return one
+    that was dismissed as "not yet"."""
+    return {"type": type, "suggestion_id": suggestion["id"], "version": suggestion["version"],
+            "clips": list(clips), **more}
