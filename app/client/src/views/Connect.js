@@ -6,6 +6,7 @@ import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline'
 import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline'
 import BlockIcon from '@mui/icons-material/Block'
 import { AuthService, UserService } from '../services'
+import { loginPath } from '../common/nextPath'
 import { DisableDragDrop } from '../components/utils/GlobalDragDropOverlay'
 
 // An app such as SteamReplay opens this page with the code it shows the user.
@@ -34,8 +35,7 @@ const Connect = () => {
       const auth = (await AuthService.isLoggedIn()).data
       if (cancelled) return
       if (!auth?.authenticated) {
-        const next = location.pathname + location.search
-        navigate(`/login?next=${encodeURIComponent(next)}`, { replace: true })
+        navigate(loginPath(location), { replace: true })
         return
       }
       setUsername(auth.display_name || auth.username)
