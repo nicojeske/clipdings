@@ -43,7 +43,7 @@ export const Spellings = ({ spellings, misheard }) => (
   </Box>
 )
 
-// The question before something that can't be undone, in place of what was clicked.
+// The question before something that takes more than a click to bring back, in place of what was clicked.
 export const Confirm = ({ children, yes, onYes, onNo }) => (
   <Box role="alertdialog" aria-label={yes} sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', borderRadius: '8px', bgcolor: '#FF7A861A', px: 1.5, py: 1 }}>
     <Typography sx={{ fontSize: 13, color: 'white', flex: '1 1 150px' }}>{children}</Typography>

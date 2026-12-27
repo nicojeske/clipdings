@@ -1,6 +1,6 @@
 import React from 'react'
 import { Box, Button, Typography } from '@mui/material'
-import { isAbout, KINDS, lorePages, playFrom, WHOLE_GROUP } from './loreModel'
+import { KINDS, lorePages, playFrom, WHOLE_GROUP } from './loreModel'
 import { btn, ClipCitations, faint, HumanWords, Key, KindTag, Label, muted, plainButton, Spellings, TypeTag } from './LoreParts'
 import { ClipVideo, useClipCue } from './LorePlayer'
 import { EntryForm, GAG_SPELLINGS_HINT } from './EntryForm'
