@@ -76,7 +76,7 @@ export const useJudging = ({ judge: send, remove }) => {
       if (!results) return null
       results.filter((r) => r.ok).forEach((r) => known.current.delete(r.id))
       setHistory((all) => all.filter((step) => step !== last))
-      say(undoMessageOf(last.names, results))
+      say(undoMessageOf(last.names, results), results.find((r) => r.waiting_id)?.waiting_id)
       return results
     })
 
