@@ -179,7 +179,8 @@ class Send:
         return self._add(suggestion, evidence, ref, ahead)
 
     def _change(self, item, ref):
-        _only(item, ('type', 'entry_id', 'entry_version', 'parts', 'reason', 'clips', 'words', 'differs_from'), 'a change')
+        _only(item, ('type', 'entry_id', 'entry_version', 'parts', 'reason', 'clips', 'words', 'differs_from'),
+              'a change')
         entry = self._entry_to_judge(item)
         now = service.parts_of(entry)
         parts, whole = _changed_parts(_parts(item), now)
@@ -263,8 +264,9 @@ class Send:
             raise Refused('gone', gone)
         if s.state != state:
             raise Refused(s.state, {
-                WAITING: 'It waits still: extend it.', NOT_YET: 'It was dismissed as "not yet": return it once there is '
-                'new evidence.', NEVER: 'It was dismissed as "never" and stays away.',
+                WAITING: 'It waits still: extend it.',
+                NOT_YET: 'It was dismissed as "not yet": return it once there is new evidence.',
+                NEVER: 'It was dismissed as "never" and stays away.',
                 ACCEPTED: 'It was accepted: suggest a change of its entry, or add clips to its gag.'}[s.state])
         if not isinstance(item.get('version'), str):
             raise _form('version must be the version of the suggestion that was read.')
@@ -336,7 +338,8 @@ class Send:
     def _must_be_another(self, entry, kind, parts):
         """Refuse the very change that was dismissed before, or a second removal of an entry."""
         for s in self.suggestions:
-            if s.entry_id == entry.id and s.type == kind and s.state in (NOT_YET, NEVER) and _same_parts(s.parts, parts):
+            if s.entry_id == entry.id and s.type == kind and s.state in (NOT_YET, NEVER) \
+                    and _same_parts(s.parts, parts):
                 raise Refused(s.state, 'This was dismissed as "never".' if s.state == NEVER else
                               'This was dismissed as "not yet". Return that suggestion once there is new evidence.',
                               suggestion_id=s.id)

@@ -46,6 +46,17 @@ def test_undoing_an_accepted_new_entry_takes_it_away_without_a_never(agent, clip
     assert len(again["entry"]["clips"]) == len(again["entry"]["words"]) == 1
 
 
+def test_a_clip_struck_out_is_back_after_the_undo(agent, lore_clip):
+    clips = [lore_clip(f"c{n}", "the lamp", night=n) for n in (1, 2, 3)]
+    s = agent.sent(new_lore("gag", "The lamp", *(quoting(c, "the lamp") for c in clips)))
+    for _ in range(2):
+        [accepted] = agent.judge(verdict(s, "accept", without_clips=clips[:1]))
+        assert [c["struck"] for c in accepted["suggestion"]["clips"]] == [True, False, False]
+        assert [c["video_id"] for c in accepted["entry"]["removed_clips"]] == clips[:1]
+        assert undo(agent, s["id"])["suggestion"] == s
+    assert len(agent.judge(verdict(s, "accept"))[0]["entry"]["clips"]) == 3
+
+
 def test_undoing_an_accepted_change_brings_the_old_text_back(agent, entry, clip):
     s = agent.sent(lore_change(entry, quoting(clip, "fell on Bo"), words=[WORDS], explanation="It fell on Bo.",
                                name="Lamps"))

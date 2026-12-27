@@ -2,7 +2,7 @@
 somebody edits or deletes the entry by hand meanwhile."""
 import pytest
 
-from conftest import lore_change, lore_removal, new_lore, quoting, verdict
+from conftest import lore_change, lore_removal, quoting, verdict
 
 ENTRIES = "/api/admin/group-lore/entries"
 WORDS = {"text": "No, it's the other way round.", "origin": "caption"}

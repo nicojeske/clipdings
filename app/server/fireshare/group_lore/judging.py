@@ -162,8 +162,8 @@ def _picked(suggestion, entry, parts, choose):
         raise Refused('form', 'choose must say "now" or "suggested" for parts that the change changes.')
     open_to_choose = [p for p in suggestions.parts_to_choose(suggestion, entry) if p not in parts and p not in choose]
     if open_to_choose:
-        raise Refused('choice_needed', f"The entry was edited since: {', '.join(open_to_choose)}. Choose the text there "
-                                       'is now or the suggested one.', parts=open_to_choose)
+        raise Refused('choice_needed', f"The entry was edited since: {', '.join(open_to_choose)}. Choose the text "
+                                       'there is now or the suggested one.', parts=open_to_choose)
     proposed = suggestions.open_parts(suggestion, entry)
     return {**{p: v for p, v in proposed.items() if choose.get(p) != 'now'}, **parts}
 
@@ -224,14 +224,18 @@ def _entry_as_accepted(suggestion, last):
 def _give_back(suggestion, entry, last):
     if suggestion.type == NEW:
         db.session.delete(entry)
-        return
-    if suggestion.type == REMOVAL:
+    elif suggestion.type == REMOVAL:
         service.restore_entry(entry)
-        return
+    else:
+        _unchange(suggestion, entry, last)
+    for clip in suggestion.clips:
+        clip.given, clip.struck = [], False
+
+
+def _unchange(suggestion, entry, last):
     service.write_parts(entry, last.entry_before, last.changed_at_before, last.changed_by_before_id)
     for clip in suggestion.clips:
         service.take_citations(entry, clip.video_id, clip.given)
-        clip.given, clip.struck = [], False
     entry.words = [w for w in entry.words if w.suggestion_id != suggestion.id]
     entry.removed_clips = [r for r in entry.removed_clips if r.removed_at != last.at]
     suggestions.uncover(entry, last.at)
