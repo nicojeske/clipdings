@@ -1,9 +1,9 @@
 import React from 'react'
 import { Box, Button, Checkbox, Typography } from '@mui/material'
 import { checkboxSx } from '../../common/modalStyles'
-import { evidenceText, KINDS } from './loreModel'
+import { KINDS } from './loreModel'
 import { batchOf } from './judging'
-import { fateOf, inboxGroups, isWaiting, kindCounts, neighbour } from './suggestionModel'
+import { fateOf, inboxGroups, isWaiting, kindCounts, neighbour, restsOn } from './suggestionModel'
 import { Label, faint, plainButton, TypeTag } from './LoreParts'
 import { EmptyBox } from './SuggestionParts'
 import { Panes } from './LoreView'
@@ -28,7 +28,7 @@ const Row = ({ s, open, onOpen, marked, onMark }) => {
         <Box component="span" sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: KINDS[s.kind].color, flexShrink: 0 }} />
         <Box component="span" sx={{ flex: 1, minWidth: 0 }}>
           <Typography component="span" noWrap sx={{ display: 'block', fontSize: 14, fontWeight: 600, color: 'white' }}>{s.name}</Typography>
-          <Typography component="span" noWrap sx={{ display: 'block', fontSize: 12, color: faint }}>{evidenceText(s)}</Typography>
+          <Typography component="span" noWrap sx={{ display: 'block', fontSize: 12, color: faint }}>{restsOn(s)}</Typography>
         </Box>
         {(s.type !== 'new' || s.came_back) && <TypeTag s={s} />}
       </Box>
@@ -63,7 +63,7 @@ const SuggestionsView = ({ lore, judging, openId, setOpenId, onOpen, onOther }) 
       return
     }
     if (openId !== currentId) {
-      if (openId && !opened && !judging.wasJudgedHere(openId)) {
+      if (openId && !opened && !judging.isKnown(openId)) {
         const gone = lore.suggestions.find((s) => s.id === openId)
         judging.say(gone ? fateOf(gone) : 'The suggestion that was open disappeared: its entry says all of it by now or was deleted, or its last clip was.')
       }

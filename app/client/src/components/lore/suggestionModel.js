@@ -1,5 +1,5 @@
 import { personName } from '../enrichment/clipContextFormat'
-import { day, draftOf, homeOf, KINDS, lorePages } from './loreModel'
+import { day, draftOf, evidenceText, homeOf, KINDS, lorePages } from './loreModel'
 
 // The Lore Suggestions as the pages show them. No React and no server in here.
 // The shape of a suggestion as the server gives it: docs/ApiTokens.md, "Lore Suggestions".
@@ -80,6 +80,8 @@ const FATES = {
 }
 export const fateOf = (s) =>
   isWaiting(s) ? `"${s.name}" waits.` : `${personName(s.judged.by) || 'Somebody'} ${FATES[s.state](s.name)} on ${day(s.judged.at)}.`
+
+export const restsOn = (s) => (s.same_as && !s.clips.length && !s.words.length ? `Same as "${s.same_as.name}"` : evidenceText(s))
 
 export const gistOf = (s, persons) => {
   if (s.type === 'removal') return s.reason

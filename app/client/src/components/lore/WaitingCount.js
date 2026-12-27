@@ -8,7 +8,7 @@ export const WaitingCount = ({ n }) =>
   n ? (
     <Box
       component="span" data-testid="waiting-count" title={`${n} Lore ${n === 1 ? 'Suggestion waits' : 'Suggestions wait'}`}
-      sx={{ ...colours, display: 'inline-block', fontSize: 11, lineHeight: '18px', minWidth: 18, px: 0.6, borderRadius: '9px', textAlign: 'center' }}
+      sx={{ ...colours, display: 'inline-block', fontSize: 11, lineHeight: '18px', minWidth: 18, px: 0.6, borderRadius: '9px', textAlign: 'center', ml: 0.5 }}
     >
       {n > 999 ? '999+' : n}
     </Box>

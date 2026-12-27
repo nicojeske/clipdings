@@ -58,7 +58,6 @@ const Note = ({ color, children }) => <Typography component="div" sx={{ fontSize
 // What has to be known before judging. `onOpen({of: 'entry' | 'suggestion', id})` goes to another one.
 export const Notes = ({ s, one, onOpen }) => {
   const { card } = one
-  const kind = card.draft?.kind || s.kind
   const name = (other) =>
     other.name ? <TextLink onClick={() => onOpen(other)} sx={{ color: 'inherit', textDecoration: 'underline' }}>&quot;{other.name}&quot;</TextLink> : 'something that is gone by now'
   return (
@@ -73,7 +72,7 @@ export const Notes = ({ s, one, onOpen }) => {
           })}
         </Alert>
       )}
-      {s.type !== 'removal' && kind === 'fact' && <Note color="#FFB74D">{FACT_HINT}</Note>}
+      {s.type !== 'removal' && !card.draft && s.kind === 'fact' && <Note color="#FFB74D">{FACT_HINT}</Note>}
       {s.came_back && (
         <Note color="#CE93D8">
           Dismissed as &quot;not yet&quot; on {day(s.came_back.dismissed_at)} by {personName(s.came_back.dismissed_by) || 'a deleted account'}. It is back because of what is marked new.

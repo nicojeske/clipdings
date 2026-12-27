@@ -11,9 +11,9 @@ import { useKeys } from './loreKeys'
 const Evidence = ({ s, one, player }) => {
   let next = 1 // the number key of a clip's first quote
   return (
-    <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', xl: s.clips.length ? 'repeat(2, minmax(0, 1fr))' : 'minmax(0, 1fr)' }, gap: 2, mb: 2 }}>
+    <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: s.clips.length ? 'repeat(2, minmax(0, 1fr))' : 'minmax(0, 1fr)' }, gap: 2, mb: 2 }}>
       {player.cue && <ClipVideo cue={player.cue} sx={{ maxHeight: 300 }} />}
-      <Box sx={{ maxHeight: { xl: 300 }, overflowY: 'auto' }}>
+      <Box sx={{ maxHeight: { lg: 300 }, overflowY: 'auto' }}>
         {s.type === 'removal' && !s.same_as && <Label>What contradicts it</Label>}
         <HumanWords words={s.words} />
         {s.clips.map((clip) => {
@@ -77,13 +77,18 @@ const SuggestionDetail = ({ s, one, lore, onOpen, onOther }) => {
   const quotes = s.clips.flatMap((clip) => clip.citations.map((citation) => ({ clip, citation })))
   const canPlay = ({ clip, citation }) => playFrom(citation, clip.trim) !== null
 
+  // The first quote stands ready, also when the first clip comes while this is open.
+  const hasQuotes = quotes.length > 0
   React.useEffect(() => {
     const first = quotes.find(canPlay) || quotes[0]
     if (first) player.show(first.clip, first.citation)
-    // The one before may have been scrolled down.
+  }, [hasQuotes]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The one before may have been scrolled down.
+  React.useEffect(() => {
     const box = top.current.getBoundingClientRect()
     if (box.top < 0 || top.current.closest('[data-pane]').scrollTop > 0) top.current.scrollIntoView({ block: 'start' })
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [])
 
   // From here Tab goes into the form, and the letters are still keys.
   const editing = Boolean(card.draft)

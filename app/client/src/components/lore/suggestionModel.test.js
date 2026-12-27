@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  fateOf, gistOf, inboxGroups, isDismissed, isWaiting, kindCounts, landing, neighbour, openParts, partText, readSuggestion, suggestionPath, typeOf,
+  fateOf, gistOf, inboxGroups, isDismissed, isWaiting, kindCounts, landing, neighbour, openParts, partText, readSuggestion, restsOn, suggestionPath, typeOf,
 } from './suggestionModel'
 
 const ana = { id: 1, name: 'Ana' }
@@ -123,6 +123,11 @@ describe('the states', () => {
 })
 
 describe('one line about a suggestion', () => {
+  it('says what it rests on: for a double entry, the one that stays', () => {
+    const same_as = { id: 'e2', kind: 'gag', name: 'The light', deleted: false }
+    expect(restsOn(read(change({}, { type: 'removal', same_as })))).toBe('Same as "The light"')
+    expect(restsOn(read(raw('Tall', { clips: [{ video_id: 'v', night: '2026-05-01', citations: [] }] })))).toBe('1 clip, 1 night')
+  })
   it('is its text, the parts it changes, or why the entry should go', () => {
     expect(gistOf(read(raw('Tall')), persons)).toBe('x')
     expect(gistOf(read(change({ explanation: 'Bo hits it.', spellings: ['a', 'b'] })), persons)).toBe('Explanation: Bo hits it. Spellings: a, b')

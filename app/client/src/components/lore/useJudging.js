@@ -10,7 +10,7 @@ export const useJudging = ({ judge: send, remove }) => {
   const [history, setHistory] = React.useState([]) // [{label, names, judgements | entry}], the last one is undone first
   const [message, setMessage] = React.useState(null) // {text, waitingId?: another suggestion it is about}
   const busy = React.useRef(false)
-  const own = React.useRef(new Set()) // ids judged here, not by somebody else
+  const known = React.useRef(new Set()) // ids judged here, or by somebody else and that was said
 
   const alone = async (work) => {
     if (busy.current) return null
@@ -31,14 +31,17 @@ export const useJudging = ({ judge: send, remove }) => {
   const judge = (suggestions, verdict, left = []) =>
     alone(async () => {
       const sent = suggestions.map((s) => judgementOf(s, verdict, cardFor(s, cards[s.id])))
-      suggestions.forEach((s) => own.current.add(s.id))
+      suggestions.forEach((s) => known.current.add(s.id))
       const results = sent.length ? await send(sent) : []
-      if (!results) return null
-      results.filter((r) => !r.ok).forEach((r) => own.current.delete(r.id))
+      if (!results) {
+        suggestions.forEach((s) => known.current.delete(s.id))
+        return null
+      }
+      results.filter((r) => r.suggestion?.state === 'waiting').forEach((r) => known.current.delete(r.id))
       const done = new Set(results.filter((r) => r.ok).map((r) => r.id))
       setCards((all) => ({
-        ...Object.fromEntries(suggestions.map((s) => [s.id, newCard(s)])), // so that one that is newer by now says so
         ...all,
+        ...Object.fromEntries(suggestions.map((s) => [s.id, cardFor(s, all[s.id])])), // so that one that is newer by now says so
         ...Object.fromEntries([...done].map((id) => [id, undefined])),
       }))
       const judged = suggestions.filter((s) => done.has(s.id))
@@ -71,7 +74,7 @@ export const useJudging = ({ judge: send, remove }) => {
       if (!last) return null
       const results = last.entry ? (await remove(last.entry)) && [] : await send(last.judgements)
       if (!results) return null
-      results.filter((r) => r.ok).forEach((r) => own.current.delete(r.id))
+      results.filter((r) => r.ok).forEach((r) => known.current.delete(r.id))
       setHistory((all) => all.filter((step) => step !== last))
       say(undoMessageOf(last.names, results))
       return results
@@ -80,7 +83,7 @@ export const useJudging = ({ judge: send, remove }) => {
   return {
     message, say, undo, judge, open, removeEntry, restoreEntry,
     lastDone: history[history.length - 1]?.label || null,
-    wasJudgedHere: (id) => own.current.has(id),
+    isKnown: (id) => known.current.has(id),
     // All there is to do with one suggestion that waits.
     of: (s) => {
       const card = cardFor(s, cards[s.id])

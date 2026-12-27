@@ -637,7 +637,8 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
         }}
         alertHandler={setAlert}
       />
-      <Box sx={{ display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, maxHeight: 'calc(100vh - 50px)' }}>
+      {/* On a phone the height is given, not only its limit: else the pane below has none to scroll in. */}
+      <Box sx={{ display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, height: { xs: 'calc(100vh - 104px)', sm: 'auto' }, maxHeight: 'calc(100vh - 50px)' }}>
         {/* Mobile: select box at top */}
         {isMobile ? (
           <FormControl fullWidth sx={{ px: 2, pt: 2, pb: 1, flexShrink: 0 }}>
@@ -679,8 +680,9 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
           >
             {visibleTabs.map((t) => (
               <Tab
-                key={t.key} value={t.key} label={t.label}
-                {...(t.key === 'lore' && waitingLore && { icon: <WaitingCount n={waitingLore} />, iconPosition: 'end', sx: { justifyContent: 'flex-start', minHeight: 48 } })}
+                key={t.key}
+                value={t.key}
+                label={t.key === 'lore' && waitingLore ? <span>{t.label} <WaitingCount n={waitingLore} /></span> : t.label}
               />
             ))}
           </Tabs>

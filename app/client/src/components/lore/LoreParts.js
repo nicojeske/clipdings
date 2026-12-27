@@ -27,7 +27,8 @@ export const Tag = ({ color, children }) => (
   </Box>
 )
 export const TypeTag = ({ s }) => <Tag color={typeOf(s).color}>{typeOf(s).label}</Tag>
-export const Key = ({ children }) => <Box component="kbd" aria-hidden sx={{ fontFamily: 'inherit', fontSize: 11, opacity: 0.65, ml: 0.75 }}>{children}</Box>
+// The key that does the same; not on a phone, which has none.
+export const Key = ({ children }) => <Box component="kbd" aria-hidden sx={{ display: { xs: 'none', sm: 'inline' }, fontFamily: 'inherit', fontSize: 11, opacity: 0.65, ml: 0.75 }}>{children}</Box>
 export const KindTag = ({ kind }) => <Tag color={KINDS[kind].color}>{KINDS[kind].label}</Tag>
 export const Label = ({ children, sx }) => <Typography sx={{ fontSize: 12, color: faint, fontWeight: 600, mb: 0.5, ...sx }}>{children}</Typography>
 
