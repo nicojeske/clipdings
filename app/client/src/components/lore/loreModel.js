@@ -18,38 +18,51 @@ export const WHOLE_GROUP = 'all'
 
 export const isAbout = (key) => (x) => (key === WHOLE_GROUP ? !x.persons.length : x.persons.some((p) => p.id === key))
 
-// [{key, title, entries}]: every Person's page in the order of `persons`, then the whole group's.
-export const lorePages = (entries, persons) =>
+// [{key, title, entries, waiting}]: every Person's page in the order of `persons`, then the whole
+// group's. `suggestions` (suggestionModel.js) are those that wait: one stands where it would land,
+// a change or removal where its entry is.
+export const lorePages = (entries, persons, suggestions = []) =>
   [...persons.map((p) => ({ key: p.id, title: p.name })), { key: WHOLE_GROUP, title: 'The whole group' }].map((page) => ({
     ...page,
     entries: entries.filter(isAbout(page.key)),
+    waiting: suggestions.filter((s) => isAbout(page.key)(s.current || s)),
   }))
 
-export const startPage = (pages) => pages.find((p) => p.entries.length) || pages[0]
+export const startPage = (pages) => pages.find((p) => p.entries.length || p.waiting.length) || pages[0]
 
 // The page a link to the entry opens.
 export const homeOf = (entry) => (entry.persons.length ? entry.persons[0].id : WHOLE_GROUP)
 
-// [{kind, title, color, entries}] in the order of the kinds, without the empty ones.
-export const sections = (entries) =>
-  Object.entries(KINDS)
-    .map(([kind, { plural, color }]) => ({ kind, title: plural, color, entries: entries.filter((e) => e.kind === kind) }))
-    .filter((s) => s.entries.length)
+// [{kind, title, color, entries, waiting}] in the order of the kinds, without the empty ones.
+// `waiting` has only the new ones: a change or removal belongs to its entry.
+export const sections = (entries, suggestions = []) => {
+  const news = suggestions.filter((s) => !s.current)
+  return Object.entries(KINDS)
+    .map(([kind, { plural, color }]) => {
+      const ofKind = (x) => x.kind === kind
+      return { kind, title: plural, color, entries: entries.filter(ofKind), waiting: news.filter(ofKind) }
+    })
+    .filter((s) => s.entries.length || s.waiting.length)
+}
 
 // ---- search ----
 
 const searchText = (x) =>
   [x.name, x.explanation, ...x.spellings, ...x.misheard, ...x.persons.map((p) => p.name)].join('\n').toLocaleLowerCase()
 
-// The pages with only the entries that contain every word of `query`, without those that have
-// none, unless the page's own name matches. Null when there is nothing to search for.
+// The pages with only the entries and suggestions that contain every word of `query`, without those
+// that have none, unless the page's own name matches. Null when there is nothing to search for.
 export const searchPages = (pages, query) => {
   const words = query.toLocaleLowerCase().split(/\s+/).filter(Boolean)
   if (!words.length) return null
   const hit = (text) => words.every((w) => text.includes(w))
+  const found = (x) => hit(searchText(x))
   return pages
-    .map((p) => ({ ...p, entries: p.entries.filter((e) => hit(searchText(e))) }))
-    .filter((p) => p.entries.length || hit(p.title.toLocaleLowerCase()))
+    .map((p) => {
+      const waiting = p.waiting.filter(found)
+      return { ...p, entries: p.entries.filter((e) => found(e) || waiting.some((s) => s.current?.id === e.id)), waiting }
+    })
+    .filter((p) => p.entries.length || p.waiting.length || hit(p.title.toLocaleLowerCase()))
 }
 
 // ---- editing ----
@@ -81,8 +94,12 @@ export const problem = (draft) => {
 
 export const day = (iso) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
 
+const count = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`
+
+// "6 clips, 4 nights": the Gaming nights they are from.
 export const evidenceText = ({ clips, words }) => {
-  if (clips.length) return `${clips.length} ${clips.length === 1 ? 'clip' : 'clips'}`
+  const nights = new Set(clips.map((c) => c.night).filter(Boolean)).size
+  if (clips.length) return [count(clips.length, 'clip'), ...(nights ? [count(nights, 'night')] : [])].join(', ')
   return words.length ? 'No clip, a human wrote it' : 'No clips'
 }
 
