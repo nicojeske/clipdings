@@ -1,7 +1,7 @@
 import React from 'react'
 import { Box, Button, Typography } from '@mui/material'
 import { cueOfWords, KINDS, lorePages, playFrom, WHOLE_GROUP } from './loreModel'
-import { btn, ClipCitations, faint, HumanWords, Key, KindTag, Label, muted, plainButton, Spellings, TypeTag } from './LoreParts'
+import { btn, ClipCitations, faint, HumanWords, Key, KindTag, Label, muted, plainButton, Saving, Spellings, TypeTag } from './LoreParts'
 import { ClipVideo, useClipCue } from './LorePlayer'
 import { EntryForm, GAG_SPELLINGS_HINT } from './EntryForm'
 import { Blocked, Changes, Notes, Reason, TextLink } from './SuggestionParts'
@@ -73,6 +73,7 @@ const SuggestionDetail = ({ s, controls, lore, onOpen, onOther }) => {
   const player = useClipCue()
   const top = React.useRef(null)
   const form = React.useRef(null)
+  const texts = React.useRef(null)
   const { card } = controls
   const quotes = s.clips.flatMap((clip) => clip.citations.map((citation) => ({ clip, citation })))
   const canPlay = ({ clip, citation }) => playFrom(citation, clip.trim) !== null
@@ -90,10 +91,14 @@ const SuggestionDetail = ({ s, controls, lore, onOpen, onOther }) => {
     if (box.top < 0 || top.current.closest('[data-pane]').scrollTop > 0) top.current.scrollIntoView({ block: 'start' })
   }, [])
 
-  // From here Tab goes into the form, and the letters are still keys.
+  // From here Tab goes into the form, and the letters are still keys. On a phone it starts below the
+  // player and the quotes.
   const editing = Boolean(card.draft)
   React.useEffect(() => {
-    if (editing) form.current.focus({ preventScroll: true })
+    if (!editing) return
+    form.current.focus({ preventScroll: true })
+    const { top: y } = texts.current.getBoundingClientRect()
+    if (y < 0 || y > window.innerHeight * 0.6) texts.current.scrollIntoView({ block: 'start', behavior: 'smooth' })
   }, [editing])
 
   const playQuote = (n) => {
@@ -115,7 +120,7 @@ const SuggestionDetail = ({ s, controls, lore, onOpen, onOther }) => {
         </Box>
         <Notes s={s} controls={controls} onOpen={onOther} />
         {(quotes.length > 0 || s.words.length > 0) && <Evidence s={s} controls={controls} player={player} />}
-        <Box sx={{ maxWidth: 820 }}>
+        <Box ref={texts} sx={{ maxWidth: 820, scrollMarginTop: { xs: 72, lg: 8 } }}>
           {changes || (!editing && <Suggested s={s} />)}
           {editing && (
             <Box ref={form} tabIndex={-1} role="group" aria-label="Edit before accepting" sx={{ outline: 'none', pt: 1 }}>
@@ -127,11 +132,11 @@ const SuggestionDetail = ({ s, controls, lore, onOpen, onOther }) => {
         </Box>
       </Box>
       <Box sx={{ position: 'sticky', bottom: 0, zIndex: 2, bgcolor: 'background.default', py: 1.5, mt: 2, display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap', borderTop: '1px solid #FFFFFF14' }}>
-        <Button variant="contained" onClick={controls.accept} disabled={Boolean(controls.blocked)} sx={btn}>{controls.acceptLabel}<Key>A</Key></Button>
+        <Button variant="contained" onClick={controls.accept} disabled={Boolean(controls.blocked)} sx={btn}><Saving on={controls.saving === 'accept'}>{controls.acceptLabel}<Key>A</Key></Saving></Button>
         {s.type !== 'removal' && <Button onClick={controls.edit} sx={btn}>{editing ? 'Drop edits' : 'Edit'}<Key>E</Key></Button>}
         <Box sx={{ width: { xs: 0, sm: 16 } }} />
-        <Button color="inherit" onClick={controls.notYet} sx={btn}>Not yet<Key>N</Key></Button>
-        <Button color="inherit" onClick={controls.never} sx={btn}>Never<Key>X</Key></Button>
+        <Button color="inherit" onClick={controls.notYet} sx={btn}><Saving on={controls.saving === 'not_yet'}>Not yet<Key>N</Key></Saving></Button>
+        <Button color="inherit" onClick={controls.never} sx={btn}><Saving on={controls.saving === 'never'}>Never<Key>X</Key></Saving></Button>
         <Blocked controls={controls} />
       </Box>
     </Box>

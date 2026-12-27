@@ -3,7 +3,7 @@ import { Box, Button, Typography } from '@mui/material'
 import { personName } from '../enrichment/clipContextFormat'
 import { day } from './loreModel'
 import { gistOf, isDismissed } from './suggestionModel'
-import { faint, KindTag, muted, TypeTag } from './LoreParts'
+import { faint, KindTag, muted, Saving, TypeTag } from './LoreParts'
 import { EmptyBox, FactHint } from './SuggestionParts'
 
 const GROUPS = [
@@ -53,8 +53,8 @@ const DismissedView = ({ lore, judging, linked }) => {
       row: (
         <Line key={s.id} thing={s} done={byWhom('Dismissed', s.judged)} text={gistOf(s, lore.persons)} linked={s.id === linked} hint={canAccept && <FactHint suggestions={[s]} />} tag={s.type !== 'new' && <TypeTag s={s} />}>
           {gone && <Typography sx={{ fontSize: 12, color: faint }}>Its entry is gone</Typography>}
-          {!gone && <Button size="small" onClick={() => judging.judge([s], 'take_back')} sx={small}>Take back</Button>}
-          {canAccept && <Button size="small" onClick={() => judging.judge([s], 'accept')} sx={small}>Accept</Button>}
+          {!gone && <Button size="small" onClick={() => judging.judge([s], 'take_back')} sx={small}><Saving on={judging.savingOf(s.id) === 'take_back'}>Take back</Saving></Button>}
+          {canAccept && <Button size="small" onClick={() => judging.judge([s], 'accept')} sx={small}><Saving on={judging.savingOf(s.id) === 'accept'}>Accept</Saving></Button>}
           {!gone && s.choose.length > 0 && <Typography sx={{ fontSize: 12, color: faint }}>Take it back to pick a text</Typography>}
         </Line>
       ),
@@ -64,7 +64,7 @@ const DismissedView = ({ lore, judging, linked }) => {
     at: e.deleted.at,
     row: (
       <Line key={e.id} thing={e} done={byWhom('Entry deleted', e.deleted)} text={e.explanation}>
-        <Button size="small" onClick={() => judging.restoreEntry(e)} sx={small}>Take back</Button>
+        <Button size="small" onClick={() => judging.restoreEntry(e)} sx={small}><Saving on={judging.savingOf(e.id) === 'take_back'}>Take back</Saving></Button>
       </Line>
     ),
   }))

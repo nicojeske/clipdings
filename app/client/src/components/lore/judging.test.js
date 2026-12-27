@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  acceptLabel, batchOf, blockedBy, cardFor, judgementLabel, judgementOf, messageOf, newCard, pickText, suggestedDraft, strikeClip, toggleEdit, undoMessageOf, undoOf,
+  acceptLabel, batchOf, blockedBy, cardFor, judgementLabel, judgementOf, messageAfter, messageOf, newCard, notUsedMessage, pickText, suggestedDraft, strikeClip, toggleEdit, undoMessageOf, undoOf,
 } from './judging'
 import { readSuggestion } from './suggestionModel'
 
@@ -120,6 +120,15 @@ describe('a suggestion that changes while it is open', () => {
     expect(card.notice.text).toBe('Its entry was edited while you had this open. This is how it looks now.')
     expect(blockedBy(after, card)).toBe('Pick one of the two texts first.')
   })
+  it('says nothing when the admin edited the entry, unless that hides an edit of the suggestion', () => {
+    const entry = { ...lamp, explanation: 'By hand, twice.' }
+    const after = read({ ...clash, version: 'v2', now: { ...clash.now, explanation: 'By hand, twice.' } }, entry)
+    expect(cardFor(after, newCard(clash), true)).toMatchObject({ seen: after, notice: null })
+    const change = (parts, now) => read(raw('d', { type: 'change', entry: ref, version: `v-${now}`, parts, old: { explanation: 'By hand.' }, now: { explanation: now } }), { ...lamp, name: now })
+    const [before, later] = [change({ explanation: 'x' }, 'By hand.'), change({ explanation: 'x' }, 'Renamed')]
+    expect(cardFor(later, edited(before, { name: 'mine' }), true).notice.parts).toEqual(['name'])
+    expect(cardFor({ ...after, reason: 'Better.' }, newCard(clash), true).notice.text).toMatch(/^The agent added/)
+  })
   it('keeps a text that was picked and is still one of the two', () => {
     const picked = pickText(clash, newCard(clash), 'explanation', 'now')
     expect(blockedBy({ ...clash, version: 'v2', reason: 'Better.' }, cardFor({ ...clash, version: 'v2', reason: 'Better.' }, picked))).toBeNull()
@@ -168,6 +177,9 @@ describe('what a judgement came to', () => {
   it('says nothing of one that changed and is open: the page shows its new version', () => {
     expect(messageOf([clash], [newer])).toBeNull()
   })
+  it('but says so once the admin has moved on', () => {
+    expect(messageOf([clash], [newer], [], false)).toBe('"The lamp" changed meanwhile: look at it again.')
+  })
   it('of several counts the good ones, and names the others', () => {
     expect(messageOf([tall, clash, removal], [taken, newer, ok(removal)], [])).toBe(
       '1 of 3 done. Boss dismissed "Tall" as "never" on Dec 2, 2026. Your verdict was not used. "The lamp" changed meanwhile: look at it again.')
@@ -203,5 +215,23 @@ describe('what undoing came to', () => {
     ])).toBe('Could not undo "The lamp": Boss edited the entry since. Could not undo "Tall": Boss dismissed "Tall" as "never" on Dec 2, 2026.')
     expect(undoMessageOf(new Map([['e1', 'The lamp']]), [{ entry_id: 'e1', ok: false, code: 'not_deleted', error: 'It is there.' }])).toBe(
       'Could not undo "The lamp": It is there.')
+  })
+})
+
+describe('the message while several things are stored one after the other', () => {
+  const first = { text: 'first', at: 10000 }
+  const second = { text: 'second', at: 20000 }
+  it('goes once the next thing went well', () => {
+    expect(messageAfter(null, 5000, null)).toBeNull()
+    expect(messageAfter(first, 15000, null)).toBeNull()
+    expect(messageAfter(first, 15000, second)).toBe(second)
+  })
+  it('stays when that was asked for before it could be read', () => {
+    expect(messageAfter(first, 9000, null)).toBe(first)
+    expect(messageAfter(first, 10500, null)).toBe(first)
+    expect(messageAfter({ ...first, waitingId: 'w' }, 10500, second)).toEqual({ text: 'first second', waitingId: 'w', at: 20000 })
+  })
+  it('says of a key that came too early that it did nothing', () => {
+    expect(notUsedMessage('Never: Tall')).toBe('Your last key or click was not used: "Never: Tall" was still being saved.')
   })
 })

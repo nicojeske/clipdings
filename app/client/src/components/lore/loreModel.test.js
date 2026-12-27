@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  changedParts, citationLabel, cueOfWords, draftOf, emptyDraft, entryPath, evidenceText, homeOf, lorePages, newClipIds, originText, partsOf,
+  changedParts, citationLabel, cueOfWords, draftOf, editOn, emptyDraft, entryPath, evidenceText, homeOf, lorePages, newClipIds, newEdit, originText, partsOf,
   playFrom, problem, searchPages, sections, startPage, watchPath, WHOLE_GROUP, wordsOrigin,
 } from './loreModel'
 
@@ -192,4 +192,30 @@ it("a human's words play the clip they are about from its start", () => {
   expect(cue).toEqual({ clip, citation: { time: null, quote: 'She means the lake.', source: null } })
   expect(playFrom(cue.citation, clip.trim)).toBe(0)
   expect(cueOfWords({ text: 'So we say.', video_id: null, clip: null })).toBe(null)
+})
+
+describe('an entry that two admins edit', () => {
+  const read = entry('lamp', 'gag', [ana], { explanation: 'As read.', spellings: ['lamp'], version: 'v1' })
+  const now = (more) => ({ ...read, version: 'v2', ...more })
+  const typed = (change, edit = newEdit(read)) => ({ ...edit, draft: { ...edit.draft, ...change } })
+
+  it('is left alone while it did not change', () => {
+    const edit = typed({ name: 'Mine' })
+    expect(editOn({ ...read, clips: [{}] }, edit)).toBe(edit)
+  })
+  it('keeps edits of different parts both, and saves only the own ones', () => {
+    const theirs = now({ explanation: 'Theirs.', persons: [ana, bo] })
+    const edit = editOn(theirs, typed({ name: 'Mine' }))
+    expect(edit).toMatchObject({ base: theirs, newer: [], draft: { name: 'Mine', explanation: 'Theirs.', persons: [ana, bo] } })
+    expect(changedParts(edit.base, edit.draft)).toEqual({ name: 'Mine' })
+  })
+  it('keeps the own text of a part both edited, and says that there is a newer one', () => {
+    const edit = editOn(now({ explanation: 'Theirs.' }), typed({ explanation: 'Mine.', name: 'Mine' }))
+    expect(edit).toMatchObject({ newer: ['explanation'], draft: { explanation: 'Mine.' } })
+    // also when yet another part is edited then
+    expect(editOn(now({ version: 'v3', explanation: 'Theirs.', spellings: [] }), edit)).toMatchObject({ newer: ['explanation'], draft: { spellings: [] } })
+  })
+  it('has nothing to choose when both wrote the same', () => {
+    expect(editOn(now({ explanation: 'Same.', persons: [bo, ana] }), typed({ explanation: 'Same.', persons: [ana, bo] })).newer).toEqual([])
+  })
 })

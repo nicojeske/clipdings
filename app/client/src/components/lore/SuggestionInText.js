@@ -6,15 +6,15 @@ import EditIcon from '@mui/icons-material/Edit'
 import ScheduleIcon from '@mui/icons-material/Schedule'
 import { evidenceText } from './loreModel'
 import { openParts, PART_LABELS, partText, typeOf } from './suggestionModel'
-import { ClipCitations, faint, HumanWords, link, muted, Spellings } from './LoreParts'
+import { ClipCitations, faint, HumanWords, link, muted, Saving, Spellings } from './LoreParts'
 import { EntryForm } from './EntryForm'
 import { Blocked, Changes, Notes, Reason, TextLink } from './SuggestionParts'
 import { entryAnchor } from './LoreEntry'
 
-const Tool = ({ title, icon: Icon, color, ...props }) => (
+const Tool = ({ title, icon: Icon, color, saving, ...props }) => (
   <Tooltip title={title}>
     <span>
-      <IconButton size="small" aria-label={title} sx={{ color, bgcolor: '#FFFFFF0D' }} {...props}><Icon sx={{ fontSize: 18 }} /></IconButton>
+      <IconButton size="small" aria-label={title} sx={{ color, bgcolor: '#FFFFFF0D' }} {...props}><Saving on={saving}><Icon sx={{ fontSize: 18 }} /></Saving></IconButton>
     </span>
   </Tooltip>
 )
@@ -76,10 +76,10 @@ const SuggestionInText = ({ s, controls, onSeen, persons, player, marked, onRevi
           <Blocked controls={controls} />
         </Box>
         <Box sx={{ display: 'flex', gap: 0.5, flexShrink: 0 }}>
-          <Tool title={controls.acceptLabel} icon={CheckIcon} color="#3EE07F" onClick={controls.accept} disabled={Boolean(controls.blocked)} />
+          <Tool title={controls.acceptLabel} icon={CheckIcon} color="#3EE07F" onClick={controls.accept} disabled={Boolean(controls.blocked)} saving={controls.saving === 'accept'} />
           {s.type !== 'removal' && <Tool title={editing ? 'Drop edits' : 'Edit before accepting'} icon={EditIcon} color={link} onClick={controls.edit} />}
-          <Tool title="Not yet: may come back with later evidence" icon={ScheduleIcon} color={muted} onClick={controls.notYet} />
-          <Tool title="Never" icon={CloseIcon} color={muted} onClick={controls.never} />
+          <Tool title="Not yet: may come back with later evidence" icon={ScheduleIcon} color={muted} onClick={controls.notYet} saving={controls.saving === 'not_yet'} />
+          <Tool title="Never" icon={CloseIcon} color={muted} onClick={controls.never} saving={controls.saving === 'never'} />
         </Box>
       </Box>
     </Box>

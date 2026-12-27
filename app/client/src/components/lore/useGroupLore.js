@@ -1,10 +1,12 @@
 import React from 'react'
 import { GroupLoreService } from '../../services'
-import { changedParts, newClipIds, partsOf } from './loreModel'
+import { changedParts, editOn, newClipIds, partsOf } from './loreModel'
 import { isWaiting, readSuggestion } from './suggestionModel'
 import { waitingCount } from './useWaitingCount'
 
 const reason = (err) => err.response?.data?.error || 'Could not reach the server.'
+// Added to the server's reason when an entry is gone that was being edited.
+const DRAFT_KEPT = { deleted: ' Your text is kept until then.', removed: ' Your text is still in the form.' }
 const MOST = 500 // judgements the server takes at once
 
 // Group Lore and its suggestions as the server has them, and the writes to them. Every write reads
@@ -15,6 +17,7 @@ export const useGroupLore = () => {
   const [raw, setRaw] = React.useState(null) // {entries, noteLength, persons, suggestions, deletedEntries}
   const [error, setError] = React.useState(null)
   const latest = React.useRef(0)
+  const versions = React.useRef(new Set()) // of the entries as they were saved here
 
   const load = React.useCallback(async () => {
     const n = ++latest.current
@@ -47,7 +50,27 @@ export const useGroupLore = () => {
     }
     return {
       add: (draft) => write(GroupLoreService.add(partsOf(draft))),
-      edit: (entry, draft) => write(GroupLoreService.edit(entry.id, changedParts(entry, draft))),
+      // Save an edit (loreModel.js). When somebody changed the entry meanwhile and none of what they
+      // wrote would be lost, both hold; else nothing is saved, and the form shows what is newer.
+      edit: async (entry, edit) => {
+        let onNow = { ...edit, newer: null } // what was newer before, the admin has seen
+        for (;;) {
+          try {
+            const { data } = await GroupLoreService.edit(entry.id, { ...changedParts(onNow.base, onNow.draft), version: onNow.base.version })
+            versions.current.add(data.version)
+            await load()
+            return data
+          } catch (err) {
+            const { code, entry: now } = err.response?.data || {}
+            if (code === 'outdated') onNow = editOn(now, onNow)
+            else setError(reason(err) + (DRAFT_KEPT[code] || ''))
+            if (code === 'outdated' && !onNow.newer.length) continue
+            if (code === 'outdated' || code === 'deleted') await load()
+            return null
+          }
+        }
+      },
+      wrote: (version) => versions.current.has(version),
       remove: (entry) => write(GroupLoreService.delete(entry.id)),
       removeClip: (entry, videoId) => write(GroupLoreService.removeClip(entry.id, videoId)),
       markSeen: (entry) => write(GroupLoreService.markSeen(entry.id, newClipIds(entry))),

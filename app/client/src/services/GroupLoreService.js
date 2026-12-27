@@ -4,7 +4,7 @@ const BASE = '/api/admin/group-lore'
 const entryUrl = (id) => `${BASE}/entries/${encodeURIComponent(id)}`
 
 // Group Lore, admin only. The shape of an entry stands in the server's group_lore/routes.py.
-// Everything that writes to an entry answers with it; a refusal is 400 or 404 {error}.
+// Everything that writes to an entry answers with it; a refusal is 400, 404 or 409 {error}.
 // A suggestion and what a judgement can hold: docs/ApiTokens.md, "Lore Suggestions".
 const service = {
   // -> {note, terms, hash, entries}
@@ -19,7 +19,8 @@ const service = {
   add(parts) {
     return Api().post(`${BASE}/entries`, parts)
   },
-  // Only the parts to change.
+  // Only the parts to change, and the `version` of the entry they were written on -> 409 {code:
+  // 'outdated', entry} when it changed since.
   edit(id, parts) {
     return Api().put(entryUrl(id), parts)
   },

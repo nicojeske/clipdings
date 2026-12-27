@@ -42,8 +42,9 @@ export const EntryForm = ({ value, onChange, persons }) => {
 }
 
 // The form with Save and Cancel, in the text. `onSave` gives something true once it is saved;
-// until then the draft stays. `children`: more buttons.
-export const EntryEditor = ({ draft, onChange, persons, onSave, onCancel, children }) => {
+// until then the draft stays. `newer`: what to say about a newer version, in view as soon as it is
+// there. `children`: more buttons.
+export const EntryEditor = ({ draft, onChange, persons, onSave, onCancel, newer, children }) => {
   const [tried, setTried] = React.useState(false)
   const [saving, setSaving] = React.useState(false)
   const box = React.useRef(null)
@@ -51,6 +52,11 @@ export const EntryEditor = ({ draft, onChange, persons, onSave, onCancel, childr
   React.useEffect(() => {
     box.current.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
   }, [])
+  const top = React.useRef(null)
+  const isNewer = Boolean(newer)
+  React.useEffect(() => {
+    if (isNewer) top.current.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+  }, [isNewer])
   const save = async () => {
     setTried(true)
     if (wrong || saving) return
@@ -59,6 +65,7 @@ export const EntryEditor = ({ draft, onChange, persons, onSave, onCancel, childr
   }
   return (
     <Box ref={box} sx={{ my: 1, p: 2, bgcolor: '#FFFFFF0D', borderRadius: '10px' }}>
+      <Box ref={top} sx={{ scrollMarginTop: 80 }}>{newer}</Box>
       <EntryForm value={draft} onChange={onChange} persons={persons} />
       <Box sx={{ display: 'flex', gap: 1, mt: 2, alignItems: 'center', flexWrap: 'wrap' }}>
         <Button variant="contained" disabled={saving} onClick={save} sx={btn}>Save</Button>

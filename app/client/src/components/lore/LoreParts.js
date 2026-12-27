@@ -1,7 +1,7 @@
 // Small pieces the lore page and the clip's page share.
 import React from 'react'
 import { Link as RouterLink } from 'react-router-dom'
-import { Box, Button, Chip, IconButton, Tooltip, Typography } from '@mui/material'
+import { Box, Button, Chip, CircularProgress, IconButton, Tooltip, Typography } from '@mui/material'
 import CloseIcon from '@mui/icons-material/Close'
 import OpenInNewIcon from '@mui/icons-material/OpenInNew'
 import PlayArrowIcon from '@mui/icons-material/PlayArrow'
@@ -27,6 +27,17 @@ export const Tag = ({ color, children }) => (
   </Box>
 )
 export const TypeTag = ({ s }) => <Tag color={typeOf(s).color}>{typeOf(s).label}</Tag>
+// Its children, and a spinner in their place while `on`. Most things are stored before it shows.
+export const Saving = ({ on, children }) => (
+  <Box component="span" aria-busy={Boolean(on)} sx={{ position: 'relative', display: 'inline-flex', alignItems: 'center' }}>
+    <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', ...(on && { opacity: 0, transition: 'opacity 0s 150ms' }) }}>{children}</Box>
+    {on && (
+      <Box component="span" role="status" aria-label="Saving" sx={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', animation: 'lore-saving 0s 150ms both', '@keyframes lore-saving': { from: { opacity: 0 }, to: { opacity: 1 } } }}>
+        <CircularProgress size={16} color="inherit" />
+      </Box>
+    )}
+  </Box>
+)
 // The key that does the same; not on a phone, which has none.
 export const Key = ({ children }) => <Box component="kbd" aria-hidden sx={{ display: { xs: 'none', sm: 'inline' }, fontFamily: 'inherit', fontSize: 11, opacity: 0.65, ml: 0.75 }}>{children}</Box>
 export const KindTag = ({ kind }) => <Tag color={KINDS[kind].color}>{KINDS[kind].label}</Tag>
@@ -75,8 +86,9 @@ const clipLine = (clip) => `${clip.title || 'Untitled'} · ${day(clip.recorded_a
 export const ClipCitations = ({ clip, onPlay, playing, onRemove, onStrike, struck, firstKey }) => {
   const [asking, setAsking] = React.useState(false)
   const first = clip.citations[0]
+  const leftOut = struck && { opacity: 0.5, textDecoration: 'line-through' }
   return (
-    <Box data-testid="lore-clip" sx={{ mb: 0.5, ...(struck && { opacity: 0.5, textDecoration: 'line-through' }) }}>
+    <Box data-testid="lore-clip" sx={{ mb: 0.5 }}>
       {clip.citations.map((c, i) => {
         const active = isPlaying(playing, clip, c)
         const cut = playFrom(c, clip.trim) === null
@@ -86,7 +98,7 @@ export const ClipCitations = ({ clip, onPlay, playing, onRemove, onStrike, struc
             title={cut ? 'This part was trimmed off the clip' : undefined}
             sx={{
               ...plainButton, display: 'flex', gap: 1, alignItems: 'flex-start', width: '100%', px: 1, pt: 0.75, pb: 0.25, borderRadius: '8px',
-              bgcolor: active ? '#3399FF26' : 'transparent', '&:hover': { bgcolor: active ? '#3399FF26' : '#FFFFFF0D' },
+              bgcolor: active ? '#3399FF26' : 'transparent', '&:hover': { bgcolor: active ? '#3399FF26' : '#FFFFFF0D' }, ...leftOut,
               '&:disabled': { opacity: 0.5, cursor: 'default' },
             }}
           >
@@ -101,7 +113,7 @@ export const ClipCitations = ({ clip, onPlay, playing, onRemove, onStrike, struc
         )
       })}
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, pl: '74px', pr: 1 }}>
-        <Typography noWrap sx={{ fontSize: 12, color: faint, flex: 1, minWidth: 0 }}>
+        <Typography noWrap sx={{ fontSize: 12, color: faint, flex: 1, minWidth: 0, ...leftOut }}>
           {clipLine(clip)}
           {clip.added_at && ` · added by the agent, ${day(clip.added_at)}`}
         </Typography>

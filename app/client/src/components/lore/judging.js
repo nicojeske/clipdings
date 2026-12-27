@@ -62,27 +62,30 @@ export const acceptLabel = (s, card) => {
 const theAgents = (s) => [s.parts, s.reason, s.differs_from, s.clips, s.words]
 
 // The card for a suggestion as it is now. When it changed since the admin saw it, what they did
-// is carried over and the notice says what happened.
-export const cardFor = (s, card) => {
+// is carried over and the notice says what happened. `own`: they made its entry what it is now
+// themselves, which is only worth a notice where it hides their edits of the suggestion.
+export const cardFor = (s, card, own = false) => {
   if (!card) return newCard(s)
   const { seen } = card
   if (seen.version === s.version) return card
   const picks = Object.fromEntries(
     Object.entries(card.picks).filter(([p]) => s.choose.includes(p) && same(seen.now[p], s.now[p]) && same(seen.parts[p], s.parts[p])),
   )
-  const own = card.draft ? editedKeys(seen, card) : []
+  const mine = card.draft ? editedKeys(seen, card) : []
   const before = suggestedDraft(seen, {})
   const after = suggestedDraft(s, {})
+  const byAgent = !same(theAgents(seen), theAgents(s))
+  const parts = mine.filter((k) => !same(before[k], after[k]))
   return {
     seen: s,
     picks,
-    draft: card.draft && { ...suggestedDraft(s, picks), ...Object.fromEntries(own.map((k) => [k, card.draft[k]])) },
+    draft: card.draft && { ...suggestedDraft(s, picks), ...Object.fromEntries(mine.map((k) => [k, card.draft[k]])) },
     without: card.without.filter((v) => s.clips.some((c) => c.video_id === v)),
-    notice: {
-      text: same(theAgents(seen), theAgents(s))
-        ? 'Its entry was edited while you had this open. This is how it looks now.'
-        : 'The agent added to this suggestion while you had it open. This is the new version.',
-      parts: own.filter((k) => !same(before[k], after[k])),
+    notice: own && !byAgent && !parts.length ? null : {
+      text: byAgent
+        ? 'The agent added to this suggestion while you had it open. This is the new version.'
+        : 'Its entry was edited while you had this open. This is how it looks now.',
+      parts,
     },
   }
 }
@@ -134,10 +137,10 @@ const refusal = (name, { code, error, suggestion }) => {
 }
 
 // What to tell the admin about the results for `suggestions`, or null. `left`: those that were
-// marked too and not sent.
-export const messageOf = (suggestions, results, left = []) => {
+// marked too and not sent. `inFront`: a single one is still in front of the admin.
+export const messageOf = (suggestions, results, left = [], inFront = true) => {
   const alone = suggestions.length === 1 && !left.length
-  if (alone && results[0].code === 'outdated' && isWaiting(suggestions[0])) return null // it stays open and says so itself
+  if (alone && inFront && results[0].code === 'outdated' && isWaiting(suggestions[0])) return null // it stays open and says so itself
   const refused = results.flatMap((r, i) => (r.ok ? [] : [refusal(suggestions[i].name, r)]))
   const two = left.map((s) => `"${s.name}" has two texts to choose from: judge it alone.`)
   const lines = [...refused, ...two]
@@ -155,3 +158,17 @@ export const undoMessageOf = (names, results) =>
       return `Could not undo "${name}": ${r.code === 'judged' && r.suggestion?.judged ? fateOf({ ...r.suggestion, name }) : r.error}`
     })
     .join(' ') || null
+
+// Said when something is asked of what is being stored just now.
+export const notUsedMessage = (label) => `Your last key or click was not used: "${label}" was still being saved.`
+
+const READING = 3000 // ms a message stays at least, however fast the next verdicts come
+
+// The message to show once something is stored that came to `next`, in place of `now`; both are
+// {text, waitingId, at: when it was said} or null. `asked`: when the admin asked for it. They have
+// read what stood there long enough by then; the rest stays.
+export const messageAfter = (now, asked, next) => {
+  const unread = now && asked - now.at < READING ? now : null
+  if (!unread || !next) return next || unread
+  return { ...next, text: `${unread.text} ${next.text}`, waitingId: next.waitingId || unread.waitingId }
+}

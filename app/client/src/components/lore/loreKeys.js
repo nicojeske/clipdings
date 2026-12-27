@@ -21,10 +21,14 @@ export const handleKey = (event, keys, doc = document) => {
   action()
 }
 
+// The keys change together with what the page shows (layout effects): a key pressed right after the
+// next suggestion shows would else still go to the one before.
 export const useKeys = (keys) => {
   const latest = React.useRef(keys)
-  latest.current = keys
-  React.useEffect(() => {
+  React.useLayoutEffect(() => {
+    latest.current = keys
+  })
+  React.useLayoutEffect(() => {
     const onKey = (event) => handleKey(event, latest.current)
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)

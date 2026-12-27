@@ -72,10 +72,14 @@ const SuggestionsView = ({ lore, judging, openId, setOpenId, onOpen, onOther }) 
     before.current = order
     shownId.current = currentId
   })
-  const { open } = judging
+  const { open, setFront } = judging
   React.useEffect(() => {
     if (current) open(current)
   }, [current, open])
+  React.useEffect(() => {
+    setFront(currentId)
+    return () => setFront(null)
+  }, [currentId, setFront])
 
   const go = (step) => {
     const next = order[order.indexOf(currentId) + step]
@@ -89,7 +93,7 @@ const SuggestionsView = ({ lore, judging, openId, setOpenId, onOpen, onOther }) 
     const { judged, left } = batchOf(marked, verdict)
     const results = await judging.judge(judged, verdict, left)
     if (!results) return
-    setMarks({})
+    mark(marked, false) // others may have been marked meanwhile
     const again = results.find((r) => !r.ok && r.suggestion?.state === 'waiting')?.id || left[0]?.id
     if (again) setOpenId(again)
   }
