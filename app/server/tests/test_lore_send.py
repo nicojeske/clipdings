@@ -1,7 +1,7 @@
 """Sending Lore Suggestions: what a send stores, a trial, a run sent twice, and who may send."""
 import pytest
 
-from conftest import bearer, new_lore, quoting, verdict
+from conftest import bearer, lore_removal, new_lore, quoting, verdict
 
 SEND = "/api/lore/runs"
 READ = "/api/lore"
@@ -127,3 +127,34 @@ def test_a_dismissed_new_entry_does_not_come_back_as_another_new_one(agent, how,
         assert (answer["code"], answer["suggestion_id"]) == (code, s["id"])
         assert '"Flo"' in answer["error"] and hint in answer["error"]
     assert agent.sent(new_lore("fact", "Flo", words=words, explanation="Something else."))
+
+
+FLO = {"words": [{"text": "Flo is the slow one.", "origin": "brief"}]}
+
+
+def test_a_waiting_new_entry_is_not_sent_twice(agent):
+    s = agent.sent(new_lore("fact", "Flo", **FLO))
+    answer = agent.refused(new_lore("fact", "Flo", **FLO, differs_from={s["id"]: "It is another."}))
+    assert (answer["code"], answer["suggestion_id"]) == ("waiting", s["id"])
+    assert '"Flo"' in answer["error"] and "xtend" in answer["error"]
+    first, second = agent.send(new_lore("fact", "Bo", **FLO), new_lore("fact", "Bo", **FLO))  # nor twice in one send
+    assert first["ok"] and (second["code"], second["suggestion_id"]) == ("waiting", first["suggestion_id"])
+    assert agent.sent(new_lore("fact", "Flo", **FLO, explanation="Something else."))
+
+
+def test_an_accepted_new_entry_is_not_sent_again_while_it_stands(agent, admin_client):
+    item, url = new_lore("fact", "Flo", **FLO), "/api/admin/group-lore/entries"
+    s = agent.sent(item)
+    entry = agent.judge(verdict(s, "accept"))[0]["entry"]
+    admin_client.put(f"{url}/{entry['id']}", json={"name": "Flo the slow"})
+    answer = agent.refused(item)
+    assert (answer["code"], answer["suggestion_id"], answer["entry_id"]) == ("accepted", s["id"], entry["id"])
+    assert '"Flo the slow"' in answer["error"]
+    # deleted by hand it counts as "never"
+    admin_client.delete(f"{url}/{entry['id']}")
+    answer = agent.refused(item)
+    assert (answer["code"], answer["entry_id"]) == ("never", entry["id"])
+    agent.judge({"entry_id": entry["id"], "verdict": "take_back"})
+    # removed because the agent suggested it, it may come up again
+    agent.judge(verdict(agent.sent(lore_removal(agent.entry(entry["id"]), **FLO)), "accept"))
+    assert agent.sent(item)

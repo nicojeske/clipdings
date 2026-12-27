@@ -820,11 +820,18 @@ either (see `no_new_evidence`).
 decides: join the two, or say in `differs_from` why they are two. The admin reads that answer. For
 a change only the spellings it adds count, and its own entry is no overlap.
 
-**Dismissed before.** What an admin dismissed doesn't come back as another suggestion, whatever
-`differs_from` says: neither a new entry nor a change of the same entry with the very same `parts`,
-sent anew or made by an `extend` or `return`. A removal is the same one if it names the same
-`same_as`, or, without `same_as`, cites no clip and no words that the dismissed one didn't. A
-removal for another reason is another removal.
+**Repeats.** What was sent before doesn't come back as another suggestion, whatever `differs_from`
+says:
+
+* A new entry with the very same `parts` as a suggestion that waits or was dismissed, or that was
+  accepted and whose entry still stands or was deleted by hand.
+* A change with the very same `parts` as a dismissed one of the same entry.
+* A removal for the same reason as a dismissed one of the same entry. There are two kinds of reason:
+  the entry that says the same (`same_as`; each other entry is another reason), and, without
+  `same_as`, that the entry is contradicted, whatever is cited for it.
+
+An `extend` or `return` can't turn a suggestion into such a repeat either. After "not yet" the way
+is `return`, with later evidence.
 
 The codes of a refused item. Each has an `error` in words beside it:
 
@@ -834,10 +841,10 @@ The codes of a refused item. Each has an `error` in words beside it:
 | `no_evidence` | Nothing it cites holds. | See `dropped`. |
 | `nights` | A new gag needs clips from 3 Gaming nights by speech or title, or a human's words. `nights` is how many it has. | Leave it until there are more. |
 | `overlap` | `overlaps`: `[{"of": "entry" \| "suggestion", "id", "kind", "name", "state", "spellings", "clips"}]`: what they share. `state` is `entry`, `waiting`, `not_yet` or `never` (an entry deleted by hand is `never`). For another item of this send there is its `ref`; in a trial its `id` is `null`. | Join it, or explain it in `differs_from`. |
-| `waiting` | A suggestion waits for this entry already (`suggestion_id`), or the "not yet" to return waits again. | Extend that one. |
+| `waiting` | A suggestion waits for this entry already, or one for a new entry with the same parts (`suggestion_id`), or the "not yet" to return waits again. | Extend that one. |
 | `not_yet` | This was dismissed as "not yet"; `suggestion_id` is that suggestion when it was sent anew. | Return it when there is later evidence. |
-| `never` | This was dismissed as "never" (`suggestion_id`, as above), or its entry was deleted by hand. | Drop it. |
-| `accepted` | The suggestion to extend or return was accepted. | Change its entry, or add clips to it. |
+| `never` | This was dismissed as "never" (`suggestion_id`, as above), or its entry was deleted by hand (`entry_id`, when it was sent as a new one). | Drop it. |
+| `accepted` | The suggestion to extend or return was accepted, or a new one repeats one that is an entry by now (`suggestion_id`, `entry_id`). | Change its entry, or add clips to it. |
 | `no_new_evidence` | A "not yet" returns only with a clip that was reviewed or skipped after the dismissal, or with words written after it. | Wait. |
 | `outdated` | The entry or suggestion changed since it was read. | Read again. |
 | `no_change` | The entry, suggestion or gag has all of this already. | Drop it. |

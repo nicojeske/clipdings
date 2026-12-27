@@ -1,8 +1,10 @@
 """Suggested changes and removals of an entry: sending them, accepting them, and what happens when
 somebody edits or deletes the entry by hand meanwhile."""
+from datetime import datetime
+
 import pytest
 
-from conftest import lore_change, lore_removal, quoting, verdict
+from conftest import lore_change, lore_more, lore_removal, quoting, verdict
 
 ENTRIES = "/api/admin/group-lore/entries"
 WORDS = {"text": "No, it's the other way round.", "origin": "caption"}
@@ -106,14 +108,27 @@ def test_a_removal_comes_back_as_a_new_one_only_on_another_ground(agent, entry, 
         assert answer["code"] == how
         return answer["suggestion_id"]
 
-    by_clip = dismissed(lore_removal(entry, quoting(clip, "the lamp"), words=[WORDS]))
-    assert refused_for(lore_removal(entry, quoting(clip, "fell on Bo"))) == by_clip  # a clip it rested on
-    assert refused_for(lore_removal(entry, words=[WORDS])) == by_clip
-    by_twin = dismissed(lore_removal(entry, same_as=twin))
-    assert refused_for(lore_removal(entry, other, same_as=twin)) == by_twin
-    dismissed(lore_removal(entry, same_as=other_twin))
-    dismissed(lore_removal(entry, quoting(clip, "the lamp"), other))
-    assert agent.sent(lore_removal(entry, words=[{**WORDS, "text": "It never fell."}]))
+    # contradicted is one ground, whatever contradicts the entry
+    contradicted = dismissed(lore_removal(entry, quoting(clip, "the lamp"), words=[WORDS]))
+    for again in (lore_removal(entry, quoting(clip, "fell on Bo")), lore_removal(entry, other),
+                  lore_removal(entry, words=[{**WORDS, "text": "It never fell."}])):
+        assert refused_for(again) == contradicted
+    # each entry that says the same is another one
+    double = dismissed(lore_removal(entry, same_as=twin))
+    assert refused_for(lore_removal(entry, other, same_as=twin)) == double
+    assert refused_for(lore_removal(entry, other)) == contradicted
+    assert agent.sent(lore_removal(entry, same_as=other_twin))
+
+
+def test_a_not_yet_removal_returns_with_later_evidence_only(agent, entry, clip, lore_clip):
+    s = agent.sent(lore_removal(entry, quoting(clip, "the lamp")))
+    agent.judge(verdict(s, "not_yet"))
+    s = agent.suggestion(s["id"])
+    before, after = (quoting(lore_clip(t, "the lamp", reviewed=at), "the lamp") for t, at in (
+        ("before", datetime(2020, 1, 1)), ("after", datetime(2100, 1, 1))))
+    assert agent.refused(lore_removal(entry, before))["code"] == "not_yet"
+    assert agent.refused(lore_more("return", s, before))["code"] == "no_new_evidence"
+    assert agent.sent(lore_more("return", s, after))["came_back"]
 
 
 def test_the_same_part_edited_meanwhile_demands_a_choice(agent, entry, clip, edit, admin_client):

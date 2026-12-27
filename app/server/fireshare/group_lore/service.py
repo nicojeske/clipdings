@@ -259,7 +259,8 @@ def _title(video):
 
 def entries_json(entries, admin=False):
     """The entries as the library API gives them. `admin` adds what only an admin sees: `new`,
-    `trim` and `night` on each clip, `clip` on a human's words, `removed_clips`, `version` and, for a deleted one, `deleted`."""
+    `trim` and `night` on each clip, `clip` on a human's words, `removed_clips`, `version` and,
+    for a deleted one, `deleted`."""
     ids = {c.video_id for e in entries for c in [*e.clips, *([*e.removed_clips, *e.words] if admin else [])]}
     videos = videos_by_id(ids)
 

@@ -201,9 +201,20 @@ def test_an_extension_or_a_return_does_not_bring_a_never_new_entry_back(agent, w
     assert agent.sent(lore_more("return", word, new))
 
 
-def test_of_two_that_say_the_same_the_not_yet_returns_unless_the_other_is_a_never(agent, lore_clip):
-    one, two = (agent.sent(new_lore("fact", "Flo", words=[{**WORDS, "origin": o}])) for o in ("brief", "caption"))
+def test_an_extension_does_not_repeat_another_waiting_one_or_an_entry(agent, word):
+    for how, code in ((None, "waiting"), ("accept", "accepted")):
+        other = agent.sent(new_lore("fact", f"Flo {code}", words=[WORDS]))
+        if how:
+            agent.judge(verdict(other, how))
+        answer = agent.refused(lore_more("extend", word, parts=other["parts"]))
+        assert (answer["code"], answer["suggestion_id"]) == (code, other["id"])
+
+
+def test_of_two_that_say_the_same_the_not_yet_returns_unless_the_other_is_a_never(agent, lore_clip, person, admin_client):
+    ana = person("Ana")
+    one, two = (agent.sent(new_lore("fact", "Flo", words=[WORDS], person_ids=ids)) for ids in ([], [ana["id"]]))
     agent.judge(verdict(one, "not_yet"), verdict(two, "not_yet"))
+    admin_client.delete(f"/api/admin/persons/{ana['tag']}")  # now nothing tells them apart
     back = lore_more("return", agent.suggestion(one["id"]),
                      quoting(lore_clip("later", "flunk", reviewed=ago(minutes=-1)), "flunk"))
     agent.judge(verdict(agent.suggestion(two["id"]), "never"))
