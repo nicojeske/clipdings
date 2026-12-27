@@ -73,19 +73,19 @@ def parts_of(entry):
 
 # ---- writing ----
 
-def _write(entry, parts, user):
-    by_id = user.id  # read before the entry is half written: reading may flush
+def write_parts(entry, parts, changed_at, changed_by_id):
+    """Stage: the entry has these parts, and somebody changed it last then."""
     for key in ('kind', 'name', 'explanation', 'spellings', 'misheard'):
         setattr(entry, key, parts[key])
     entry.persons = [p for p in Person.query.all() if p.id in parts['person_ids']]
-    entry.changed_at, entry.changed_by_id = utcnow(), by_id
+    entry.changed_at, entry.changed_by_id = changed_at, changed_by_id
 
 
 def add_entry(raw, user, began=HAND, entry_id=None):
     """Stage a new entry with the parts in `raw`; LoreError when its form is wrong."""
     parts = parse_parts(raw)
     entry = LoreEntry(id=entry_id or new_id(), began=began)
-    _write(entry, parts, user)
+    write_parts(entry, parts, utcnow(), user.id)
     db.session.add(entry)
     db.session.flush()
     return entry
@@ -96,7 +96,7 @@ def edit_entry(entry, raw, user):
     A change that changes nothing leaves who changed the entry last alone."""
     parts = parse_parts(raw, parts_of(entry))
     if parts != parts_of(entry):
-        _write(entry, parts, user)
+        write_parts(entry, parts, utcnow(), user.id)
         db.session.flush()
 
 
@@ -143,6 +143,14 @@ def add_clip(entry, video_id, citations, later=False):
     added = [c for c in new if c not in clip.citations]
     clip.citations = clip.citations + added
     return added
+
+
+def take_citations(entry, video_id, citations):
+    """Stage: the entry loses these citations of the Clip, and the Clip once it has none left."""
+    for clip in [c for c in entry.clips if c.video_id == video_id]:
+        clip.citations = [c for c in clip.citations if c not in citations]
+        if not clip.citations:
+            entry.clips.remove(clip)
 
 
 def add_words(entry, text, origin, compilation=None, written_at=None, video_id=None, suggestion_id=None):

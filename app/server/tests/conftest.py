@@ -482,9 +482,10 @@ class LoreAgent:
         return self.post("/api/lore/judgements", {"judgements": list(judgements)})["results"]
 
     def read(self):
+        """All an agent reads, without the moment it is from: two reads compare equal."""
         resp = self.client.get("/api/lore", headers=self.headers)
         assert resp.status_code == 200, resp.get_data(as_text=True)
-        return resp.get_json()
+        return {k: v for k, v in resp.get_json().items() if k != "as_of"}
 
     def suggestion(self, suggestion_id):
         return next((s for s in self.read()["suggestions"] if s["id"] == suggestion_id), None)

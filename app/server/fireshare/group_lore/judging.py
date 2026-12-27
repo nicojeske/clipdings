@@ -6,11 +6,12 @@ gets the suggestion as it is now. Writes are staged; the caller holds `lock_writ
 from .. import db
 from ..clock import iso, utcnow
 from . import service, suggestions
-from .models import (ACCEPT, ACCEPTED, CHANGE, COVERED, GAG, HAND, NEVER, NEW, NOT_YET, REMOVAL, STATE_AFTER, SUGGESTION,
-                     TAKE_BACK, WAITING, RemovedLoreClip)
+from .models import (ACCEPT, ACCEPTED, CHANGE, COVERED, GAG, HAND, NEVER, NEW, NOT_YET, REMOVAL, RETURN, STATE_AFTER,
+                     SUGGESTION, TAKE_BACK, WAITING, RemovedLoreClip)
 from .suggestions import Refused, as_set, note
 
-VERDICTS = (ACCEPT, NOT_YET, NEVER, TAKE_BACK)
+UNDO = 'undo'
+VERDICTS = (ACCEPT, NOT_YET, NEVER, TAKE_BACK, UNDO)
 KEYS = {'id', 'version', 'verdict'}
 EDIT_KEYS = {'parts', 'without_clips', 'choose'}  # only with ACCEPT
 MAX_JUDGEMENTS = 500
@@ -74,11 +75,13 @@ def _judge(suggestion, raw, user):
     gone = suggestions.why_gone(suggestion)
     if gone and suggestion.state in (WAITING, COVERED):
         raise Refused('gone', gone)
+    if verdict == UNDO:
+        return _undo(suggestion, raw['version'])
     _must_be_current(suggestion, raw['version'], verdict)
     if gone and verdict in (ACCEPT, TAKE_BACK):
         raise Refused('gone', gone)
     if verdict == TAKE_BACK:
-        _must_be_free_to_wait(suggestion)
+        _must_be_able_to_wait(suggestion)
     if verdict == ACCEPT:
         _accept(suggestion, raw, user)
     else:
@@ -95,16 +98,21 @@ def _must_be_current(suggestion, version, verdict):
         raise Refused('judged', 'The suggestion waits already.' if state == WAITING else _what_happened(suggestion))
 
 
-def _must_be_free_to_wait(suggestion):
-    """An entry has one waiting suggestion at most, and one that says nothing new can't wait."""
-    if suggestion.type == NEW:
-        return
-    other = suggestions.waiting_on(suggestion.entry_id)
+def _must_be_able_to_wait(suggestion):
+    """A dismissed suggestion waits again only when its entry is there, has no other one waiting,
+    and doesn't say all of it by now."""
+    if gone := suggestions.why_gone(suggestion):
+        raise Refused('gone', gone)
+    _must_wait_alone(suggestion)
+    if suggestion.type == CHANGE and not suggestions.open_parts(suggestion, service.get_entry(suggestion.entry_id)):
+        raise Refused('gone', 'The entry says all of this by now.')
+
+
+def _must_wait_alone(suggestion):
+    other = suggestions.waiting_on(suggestion.entry_id) if suggestion.type != NEW else None
     if other is not None:
         raise Refused('other_waits', 'Another suggestion waits for this entry. Judge that one first.',
                       waiting_id=other.id)
-    if suggestion.type == CHANGE and not suggestions.open_parts(suggestion, service.get_entry(suggestion.entry_id)):
-        raise Refused('gone', 'The entry says all of this by now.')
 
 
 def _what_happened(suggestion):
@@ -127,7 +135,7 @@ def _accept(suggestion, raw, user):
     if suggestion.type == NEW:
         entry = service.add_entry({**suggestion.parts, **parts}, user, SUGGESTION, suggestion.entry_id)
         suggestion.entry_id = entry.id
-        before = {}
+        before = {'changed_at_before': None}
     else:
         entry = service.get_entry(suggestion.entry_id)
         before = {'entry_before': service.parts_of(entry), 'changed_at_before': entry.changed_at,
@@ -135,12 +143,13 @@ def _accept(suggestion, raw, user):
     if suggestion.type == CHANGE:
         service.edit_entry(entry, _picked(suggestion, entry, parts, choose), user)
     now = service.parts_of(entry)
+    at = utcnow() if entry.changed_at == before['changed_at_before'] else entry.changed_at
     edited = bool(without) or any(as_set(now[p]) != as_set(v) for p, v in suggestion.parts.items())
     if suggestion.type == REMOVAL:
         service.delete_entry(entry, user, SUGGESTION)
     else:
-        _hand_over(suggestion, entry, set(without), user)
-    note(suggestion, ACCEPT, user, edited=edited, **before)
+        _hand_over(suggestion, entry, set(without), user, at)
+    note(suggestion, ACCEPT, user, at=at, edited=edited, **before)
     suggestions.entry_edited(entry, user)
 
 
@@ -158,7 +167,7 @@ def _picked(suggestion, entry, parts, choose):
     return {**{p: v for p, v in proposed.items() if choose.get(p) != 'now'}, **parts}
 
 
-def _hand_over(suggestion, entry, without, user):
+def _hand_over(suggestion, entry, without, user, at):
     """Give the entry what the suggestion rests on, except the Clips struck out: a gag remembers
     those like Clips an admin removed, unless it lists them anyway."""
     listed = {c.video_id for c in entry.clips}
@@ -168,7 +177,58 @@ def _hand_over(suggestion, entry, without, user):
         if not clip.struck and clip.video_id not in removed:
             clip.given = service.add_clip(entry, clip.video_id, clip.citations)
         elif clip.struck and entry.kind == GAG and clip.video_id not in listed | removed:
-            entry.removed_clips.append(RemovedLoreClip(video_id=clip.video_id, removed_at=utcnow(),
-                                                       removed_by_id=user.id))
+            entry.removed_clips.append(RemovedLoreClip(video_id=clip.video_id, removed_at=at, removed_by_id=user.id))
     for w in suggestion.words:
         service.add_words(entry, w.text, w.origin, w.compilation, w.written_at, w.video_id, suggestion.id)
+
+
+# ---- undo ----
+
+def _undo(suggestion, version):
+    """Take the last judgement away again, with all it did to Group Lore."""
+    if not suggestions.same_judgement(suggestion, version):
+        if suggestion.state == WAITING:
+            raise Refused('outdated', 'The suggestion waits again since. This is the newer version.')
+        raise Refused('judged', _what_happened(suggestion))
+    last = suggestions.last_judgement(suggestion)
+    if last is None or last.verdict == RETURN:
+        raise Refused('nothing_to_undo', 'Nobody judged this suggestion since the agent sent it.')
+    state = STATE_AFTER[suggestion.judgements[-2].verdict] if len(suggestion.judgements) > 1 else WAITING
+    if last.verdict == ACCEPT:
+        entry = _entry_as_accepted(suggestion, last)
+        if state == WAITING:
+            _must_wait_alone(suggestion)
+        _give_back(suggestion, entry, last)
+    elif state == WAITING:
+        _must_be_able_to_wait(suggestion)
+    suggestion.judgements.remove(last)
+    suggestion.state = state
+
+
+def _entry_as_accepted(suggestion, last):
+    """The entry an accept made, changed or removed; Refused when somebody touched it since."""
+    entry = service.get_entry(suggestion.entry_id, deleted=True)
+    if entry.deleted != (SUGGESTION if suggestion.type == REMOVAL else None):
+        by, what = entry.deleted_by, 'deleted'
+    elif entry.changed_at not in (last.at, last.changed_at_before):
+        by, what = entry.changed_by, 'edited'
+    else:
+        return entry
+    raise Refused('entry_changed', f"{by.name if by else 'Somebody'} {what} the entry since. Undoing this would "
+                                   'overwrite that.')
+
+
+def _give_back(suggestion, entry, last):
+    if suggestion.type == NEW:
+        db.session.delete(entry)
+        return
+    if suggestion.type == REMOVAL:
+        service.restore_entry(entry)
+        return
+    service.write_parts(entry, last.entry_before, last.changed_at_before, last.changed_by_before_id)
+    for clip in suggestion.clips:
+        service.take_citations(entry, clip.video_id, clip.given)
+        clip.given, clip.struck = [], False
+    entry.words = [w for w in entry.words if w.suggestion_id != suggestion.id]
+    entry.removed_clips = [r for r in entry.removed_clips if r.removed_at != last.at]
+    suggestions.uncover(entry, last.at)

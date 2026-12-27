@@ -123,6 +123,14 @@ def entry_edited(entry, user):
         note(waiting, COVERED, user, at=entry.changed_at)
 
 
+def uncover(entry, at):
+    """Stage: what disappeared with the edit at that moment waits again, the edit being undone."""
+    for s in LoreSuggestion.query.filter_by(entry_id=entry.id, state=COVERED):
+        if last_judgement(s).at == at:
+            s.judgements.pop()
+            s.state = WAITING
+
+
 def forget_clip(video_id):
     """Stage: a deleted Clip's citations go with their quotes, in every state. A human's words
     about it stay, without the link. A waiting suggestion that rests on nothing else goes too."""

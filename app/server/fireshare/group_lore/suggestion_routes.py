@@ -5,20 +5,23 @@ GET  /api/lore                     all an agent reads before it looks for lore
 POST /api/lore/runs                what one run found (API token only)
 GET  /api/lore/suggestions         the suggestions, and the entries deleted by hand
 GET  /api/lore/suggestions/count   how many wait
-POST /api/lore/judgements          accept, dismiss, take back
+POST /api/lore/judgements          accept, dismiss, take back, undo
 """
 from functools import wraps
 
 from flask import Blueprint, jsonify, request
 from flask_login import current_user, login_required
+from sqlalchemy import text
 
 from .. import db
 from ..api.decorators import demo_restrict, json_body
 from ..api.upload_tokens import _token_from_request as presented_token
 from ..api.upload_tokens import accepts_api_token, api_token_only
+from ..clock import iso, utcnow
 from ..corrections.service import lock_writes
 from ..library_api.tokens import TOKEN_PREFIX as LIBRARY_TOKEN
 from . import judging, sending, service, suggestions
+from .corrected_words import corrected_words
 
 lore_suggestions_api = Blueprint('lore_suggestions_api', __name__, url_prefix='/api/lore')
 
@@ -48,7 +51,9 @@ def _admins_only(accepts):
 @lore_suggestions_api.route('', methods=['GET'])
 @_admins_only(accepts_api_token)
 def read():
-    return jsonify(entries=service.entries_json(service.all_entries(), admin=True), **suggestions.read_all())
+    db.session.execute(text('BEGIN'))  # from the first read on, all of it is as of one moment
+    entries = service.entries_json(service.all_entries(), admin=True)
+    return jsonify(as_of=iso(utcnow()), entries=entries, corrected_words=corrected_words(), **suggestions.read_all())
 
 
 @lore_suggestions_api.route('/suggestions', methods=['GET'])
