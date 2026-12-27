@@ -9,7 +9,7 @@ from datetime import datetime
 from sqlalchemy.orm import joinedload, selectinload
 
 from .. import db
-from ..clock import iso, utcnow
+from ..clock import gaming_night, iso, utcnow
 from ..models import Video
 from ..persons import Person
 from .models import GAG, HAND, KINDS, SUMMARY, TITLE, WORD, LoreClip, LoreEntry, LoreWords, RemovedLoreClip, new_id
@@ -211,10 +211,28 @@ def all_entries(deleted=None):
                                           LoreEntry.removed_clips, LoreEntry.changed_by))).all())
 
 
-def clip_info(video_id, video):
-    return {'video_id': video_id, **_title(video),
+def night_of(video):
+    """The Gaming night a Clip belongs to: by its recording, else its upload; None without either."""
+    when = (video.recorded_at or video.created_at) if video else None
+    return gaming_night(when) if when else None
+
+
+def clip_info(video_id, video, admin=False):
+    """A listed Clip; `admin` adds `trim` and `night`, its Gaming night."""
+    info = {'video_id': video_id, **_title(video),
             'recorded_at': iso(video.recorded_at) if video else None,
             'uploaded_at': iso(video.created_at) if video else None}
+    if admin:
+        night = night_of(video)
+        info.update(trim=_trim(video), night=night.isoformat() if night else None)
+    return info
+
+
+def _trim(video):
+    """{start, end} in seconds of what a trimmed Clip still plays (end None: to the end), None for
+    a whole one. Citations keep the times of the whole Clip."""
+    info = video.info if video else None
+    return {'start': info.start_time or 0, 'end': info.end_time} if info and info.has_crop else None
 
 
 def _title(video):
@@ -222,8 +240,8 @@ def _title(video):
 
 
 def entries_json(entries, admin=False):
-    """The entries as the library API gives them. `admin` adds what only an admin sees: `new` on
-    each clip, `removed_clips`, `version` and, for a deleted one, `deleted`."""
+    """The entries as the library API gives them. `admin` adds what only an admin sees: `new`,
+    `trim` and `night` on each clip, `removed_clips`, `version` and, for a deleted one, `deleted`."""
     ids = {c.video_id for e in entries for c in [*e.clips, *(e.removed_clips if admin else [])]}
     videos = {v.video_id: v for v in Video.query.filter(Video.video_id.in_(ids)).options(joinedload(Video.info))}
 
@@ -235,7 +253,7 @@ def entries_json(entries, admin=False):
     for e in entries:
         clips = []
         for clip, citations in sorted(listed_clips(e), key=when):
-            clips.append({**clip_info(clip.video_id, videos.get(clip.video_id)), 'added_at': iso(clip.added_at),
+            clips.append({**clip_info(clip.video_id, videos.get(clip.video_id), admin), 'added_at': iso(clip.added_at),
                           'citations': citations})
             if admin:
                 clips[-1]['new'] = clip.unseen
@@ -261,17 +279,21 @@ def entries_json(entries, admin=False):
     return out
 
 
+def entries_of_clip(video_id):
+    """The entries that list the Clip, by kind and name."""
+    entries = LoreEntry.query.join(LoreClip).filter(LoreClip.video_id == video_id,
+                                                    LoreEntry.deleted.is_(None)).all()
+    return [e for e in _in_order(entries) if _listed(e, video_id)]
+
+
 def context_section(video):
     """Clip Context `lore`: the entries that list the Clip, without their explanations. `times`
     are the seconds of its quotes; empty when only the title shows the entry."""
-    entries = LoreEntry.query.join(LoreClip).filter(LoreClip.video_id == video.video_id,
-                                                    LoreEntry.deleted.is_(None)).all()
     out = []
-    for e in _in_order(entries):
-        for clip, citations in listed_clips(e):
-            if clip.video_id == video.video_id:
-                out.append({'id': e.id, 'kind': e.kind, 'name': e.name,
-                            'times': sorted({c['time'] for c in citations if c['time'] is not None})})
+    for e in entries_of_clip(video.video_id):
+        [citations] = [q for clip, q in listed_clips(e) if clip.video_id == video.video_id]
+        out.append({'id': e.id, 'kind': e.kind, 'name': e.name,
+                    'times': sorted({c['time'] for c in citations if c['time'] is not None})})
     return out
 
 

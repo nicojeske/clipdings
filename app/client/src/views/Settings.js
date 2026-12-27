@@ -56,7 +56,7 @@ import PersonSettings from '../components/settings/PersonSettings'
 import ApiTokens from '../components/settings/ApiTokens'
 import GroupLore from '../components/settings/GroupLore'
 import EnrichmentSettings from '../components/settings/EnrichmentSettings'
-import { FORK_TABS_WITHOUT_SAVE } from '../components/settings/forkTabs'
+import { FORK_TABS_WITHOUT_SAVE, useLinkedTab } from '../components/settings/forkTabs'
 import SidebarPagesEditor from '../components/settings/SidebarPagesEditor'
 import RelinkMovedFilesDialog from '../components/settings/RelinkMovedFilesDialog'
 import { resolveSidebarPages, sidebarPagesPatch } from '../common/sidebarPages'
@@ -142,7 +142,7 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
 
   // Keyed rather than indexed: an index would point at a different pane
   // depending on which tabs this account is allowed to see.
-  const [activeTab, setActiveTab] = React.useState(() => (isAdmin ? 'general' : 'security'))
+  const [activeTab, setActiveTab] = useLinkedTab(isAdmin ? 'general' : 'security', visibleTabs)
 
   // If the visible set changes under us (permissions refreshed), fall back to a
   // tab that still exists instead of rendering an empty panel.

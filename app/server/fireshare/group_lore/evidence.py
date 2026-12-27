@@ -4,7 +4,6 @@ which Gaming night the Clip was recorded, and when somebody reviewed it.
 import re
 import unicodedata
 
-from ..clock import gaming_night
 from ..compilation import compilation_ids
 from ..corrections.service import effective_transcript
 from ..enrichment.models import EnrichmentStep
@@ -12,17 +11,12 @@ from ..enrichment.steps.scribe import group_turns
 from ..models import Video
 from ..review import REVIEWED, SKIPPED, Review
 from .models import SPEECH, TITLE
+from .service import night_of
 
 
 def spoken_words(text):
     """A text reduced to its words, so that case, punctuation and line breaks make no difference."""
     return re.findall(r'\w+', unicodedata.normalize('NFKC', text).casefold())
-
-
-def night_of(video):
-    """The Gaming night a Clip belongs to: by its recording, else its upload; None without either."""
-    when = video.recorded_at or video.created_at
-    return gaming_night(when) if when else None
 
 
 def nights_of(video_ids):

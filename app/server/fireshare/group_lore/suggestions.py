@@ -1,4 +1,4 @@
-"""Lore Suggestions: their states, how they are read, and judging them.
+"""Lore Suggestions: their states and how they are read.
 
 All functions need an app context. Writes are staged; the caller holds `lock_writes` and commits.
 """
@@ -13,7 +13,6 @@ from ..clock import iso, utcnow
 from ..models import Video
 from ..persons import Person
 from . import service
-from .evidence import night_of
 from .models import (ACCEPTED, CHANGE, COVERED, HAND, NEW, RETURN, STATE_AFTER, WAITING, LoreJudgement, LoreRun,
                      LoreSuggestion, LoreSuggestionClip, LoreSuggestionWords)
 
@@ -153,8 +152,9 @@ def _digest(value, length):
 
 def version_of(suggestion):
     """What a judgement names to say what the admin saw. It changes with everything that is judged,
-    the text of the entry to change or remove included. The last 8 characters change only when somebody judges or the
-    agent brings the suggestion back: that is all an undo depends on (`same_judgement`)."""
+    the text of the entry to change or remove included. The last 8 characters change only when
+    somebody judges or the agent brings the suggestion back: that is all an undo depends on
+    (`same_judgement`)."""
     seen = [suggestion.state, suggestion.parts, suggestion.old, suggestion.reason, suggestion.differs,
             sorted([c.video_id, c.citations, c.new] for c in suggestion.clips),
             [[w.text, w.origin, w.compilation, iso(w.written_at), w.video_id, w.new] for w in suggestion.words]]
@@ -194,9 +194,8 @@ def _other(other_id, why):
 
 
 def _clip_json(clip, video):
-    night = night_of(video) if video else None
-    return {**service.clip_info(clip.video_id, video), 'night': night.isoformat() if night else None,
-            'citations': clip.citations, 'new': clip.new, 'struck': clip.struck}
+    return {**service.clip_info(clip.video_id, video, admin=True), 'citations': clip.citations, 'new': clip.new,
+            'struck': clip.struck}
 
 
 def suggestions_json(suggestions):

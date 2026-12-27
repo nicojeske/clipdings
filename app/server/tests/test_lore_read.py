@@ -1,9 +1,10 @@
 """What a lore agent reads in one go, corrected words among it, and two sides writing at once."""
 import threading
+from datetime import datetime
 
 import pytest
 
-from conftest import new_lore, quoting, verdict
+from conftest import lore_removal, new_lore, quoting, verdict
 from test_correction_revision import at_once
 
 READ = "/api/lore"
@@ -108,3 +109,37 @@ def test_the_same_run_sent_twice_at_the_same_moment_is_stored_once(app, agent, l
     answers = at_once(app, *[lambda: agent.client.post("/api/lore/runs", json=body, headers=agent.headers)] * 2)
     assert sorted(a.get_json()["repeated"] for a in answers) == [False, True]
     assert len(agent.read()["suggestions"]) == 1
+
+
+def test_a_clip_says_its_gaming_night_and_what_was_trimmed_off(app, agent, lore_clip, admin_client):
+    clip = lore_clip("a", "the lamp", night=datetime(2026, 5, 2, 1))  # 3 am in the group's time
+    with app.app_context():
+        from fireshare import db
+        from fireshare.models import VideoInfo
+        info = VideoInfo.query.filter_by(video_id=clip).one()
+        info.has_crop, info.start_time = True, 0.5
+        db.session.commit()
+    s = agent.sent(new_lore("word", "Lamp", quoting(clip, "the lamp")))
+    [accepted] = agent.judge(verdict(s, "accept"))
+    for [found] in (s["clips"], accepted["entry"]["clips"]):
+        assert (found["night"], found["trim"]) == ("2026-05-01", {"start": 0.5, "end": None})
+    [public] = admin_client.get("/api/library/group-lore").get_json()["entries"]
+    assert not {"night", "trim"} & set(public["clips"][0])
+
+
+@pytest.mark.parametrize("how", ["by hand", "by a suggestion"])
+def test_the_page_of_a_clip_shows_no_deleted_entry(agent, lore_clip, admin_client, how):
+    clip = lore_clip("a", "the lamp")
+    entry = agent.judge(verdict(agent.sent(new_lore("word", "Lamp", quoting(clip, "the lamp"))), "accept"))[0]["entry"]
+
+    def shown():
+        listed = admin_client.get(f"/api/admin/group-lore/entries?video_id={clip}").get_json()["entries"]
+        context = admin_client.get(f"/api/library/clips/{clip}/context").get_json()["lore"]
+        return [e["id"] for e in listed], [e["id"] for e in context]
+
+    assert shown() == ([entry["id"]], [entry["id"]])
+    if how == "by hand":
+        admin_client.delete(f"/api/admin/group-lore/entries/{entry['id']}")
+    else:
+        agent.judge(verdict(agent.sent(lore_removal(entry, quoting(clip, "the lamp"))), "accept"))
+    assert shown() == ([], [])
