@@ -223,6 +223,11 @@ def night_of(video):
     return gaming_night(when) if when else None
 
 
+def videos_by_id(video_ids):
+    """{video_id: Video} of these Clips, with their info."""
+    return {v.video_id: v for v in Video.query.filter(Video.video_id.in_(video_ids)).options(joinedload(Video.info))}
+
+
 def clip_info(video_id, video, admin=False):
     """A listed Clip; `admin` adds `trim` and `night`, its Gaming night."""
     info = {'video_id': video_id, **_title(video),
@@ -249,7 +254,7 @@ def entries_json(entries, admin=False):
     """The entries as the library API gives them. `admin` adds what only an admin sees: `new`,
     `trim` and `night` on each clip, `removed_clips`, `version` and, for a deleted one, `deleted`."""
     ids = {c.video_id for e in entries for c in [*e.clips, *(e.removed_clips if admin else [])]}
-    videos = {v.video_id: v for v in Video.query.filter(Video.video_id.in_(ids)).options(joinedload(Video.info))}
+    videos = videos_by_id(ids)
 
     def when(pair):
         video = videos.get(pair[0].video_id)

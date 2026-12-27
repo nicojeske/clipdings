@@ -8,18 +8,33 @@ import re
 import threading
 
 from flask import current_app
+from flask_login import current_user
 
 from .. import discord_notify, logger
 from . import service, suggestions
-from .models import CHANGE, NEW, REMOVAL, RETURN
+from .models import CHANGE, CLIPS, EXTEND, NEW, REMOVAL, RETURN
 
 THREAD = 'lore-notice'
+WEBHOOK = 'lore_discord_webhook_url'  # in the config's `integrations`
 PAGE = '/settings?tab=lore&view=suggestions'
 WHAT = {NEW: '{}', CHANGE: 'change to a {}', REMOVAL: 'removal of a {}'}
 # Discord's limits: the text of all embeds together, of one embed, and how many there are.
 MAX_MESSAGE, MAX_EMBED, MAX_EMBEDS = 6000, 4096, 10
 # Longer texts are shortened, so that one suggestion always fits into an embed.
 MAX_EXPLANATION, MAX_REASON = 2600, 800
+
+
+def hide_webhook(config):
+    """Take the webhook out of a config that somebody else than an admin reads (demo mode lets them)."""
+    if not current_user.admin:
+        config.get('integrations', {}).pop(WEBHOOK, None)
+
+
+def keep_webhook(config):
+    """Make the config such a person is about to save carry the stored webhook: they never saw it."""
+    if not current_user.admin:
+        stored = discord_notify.load_config().get('integrations', {})
+        config.setdefault('integrations', {})[WEBHOOK] = stored.get(WEBHOOK, '')
 
 
 def after_run(items):
@@ -52,7 +67,7 @@ def send_test(url):
 
 def _tell(items):
     config = discord_notify.load_config()
-    url = (config.get('integrations', {}).get('lore_discord_webhook_url') or '').strip()
+    url = (config.get('integrations', {}).get(WEBHOOK) or '').strip()
     message = build_message(items, _page(config)) if url else None
     if message:
         discord_notify.send(url, message)
@@ -74,10 +89,10 @@ def build_message(items, page):
     counts = [f'{len(those)} {word}' for those, word in ((new, 'new'), (returned, 'returned')) if those]
     counts[0] += ' Lore Suggestion' + 's' * (len(new or returned) != 1)
     lines = [f"**{', '.join(counts)}**"]
-    extended = sum(i['type'] == 'extend' for i in taken)
+    extended = sum(i['type'] == EXTEND for i in taken)
     if extended:
         lines.append(f"{_count(extended, 'waiting suggestion')} extended")
-    joined = [i for i in taken if i['type'] == 'clips' and i['added']]
+    joined = [i for i in taken if i['type'] == CLIPS and i['added']]
     if joined:
         lines.append(f"{_count(sum(len(i['added']) for i in joined), 'clip')} joined "
                      f"{_count(len({i['entry_id'] for i in joined}), 'gag')}")

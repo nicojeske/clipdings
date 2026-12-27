@@ -6,11 +6,10 @@ import hashlib
 import json
 
 from sqlalchemy import cast
-from sqlalchemy.orm import joinedload, selectinload
+from sqlalchemy.orm import selectinload
 
 from .. import db
 from ..clock import iso, utcnow
-from ..models import Video
 from ..persons import Person
 from . import service
 from .models import (ACCEPTED, CHANGE, COVERED, HAND, NEW, RETURN, STATE_AFTER, WAITING, LoreJudgement, LoreRun,
@@ -221,8 +220,7 @@ def _clip_json(clip, video):
 
 def suggestions_json(suggestions):
     """The suggestions as admins and their agents read them."""
-    ids = {c.video_id for s in suggestions for c in s.clips}
-    videos = {v.video_id: v for v in Video.query.filter(Video.video_id.in_(ids)).options(joinedload(Video.info))}
+    videos = service.videos_by_id({c.video_id for s in suggestions for c in s.clips})
     return [_suggestion_json(s, videos) for s in suggestions]
 
 

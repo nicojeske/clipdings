@@ -10,8 +10,9 @@ from .. import db
 from ..clock import as_utc, utcnow
 from . import service, suggestions
 from .evidence import Library, nights_of, reviewed_at
-from .models import (ACCEPTED, CHANGE, GAG, HAND, NEVER, NEW, NOT_YET, ORIGINS, REMOVAL, RETURN, SOURCES, SPEECH,
-                     SUMMARY, WAITING, HumanWords, LoreEntry, LoreRun, LoreSuggestion, LoreSuggestionClip, LoreSuggestionWords)
+from .models import (ACCEPTED, CHANGE, CLIPS, EXTEND, GAG, HAND, NEVER, NEW, NOT_YET, ORIGINS, REMOVAL, RETURN, SOURCES,
+                     SUMMARY, WAITING, HumanWords, LoreEntry, LoreRun, LoreSuggestion, LoreSuggestionClip,
+                     LoreSuggestionWords)
 from .suggestions import Refused, as_set
 
 GAG_NIGHTS = 3
@@ -104,7 +105,8 @@ class Evidence:
 
     def _words(self, raw):
         _only(raw, HumanWords.FIELDS, "a human's words")
-        words = {**dict.fromkeys(HumanWords.FIELDS), 'text': _text(raw.get('text'), 'text'), 'origin': raw.get('origin')}
+        words = {**dict.fromkeys(HumanWords.FIELDS), 'text': _text(raw.get('text'), 'text'),
+                 'origin': raw.get('origin')}
         if words['origin'] not in ORIGINS:
             raise _form(f"origin must be one of {', '.join(ORIGINS)}.")
         if raw.get('compilation') is not None:
@@ -153,8 +155,8 @@ class Send:
         try:
             if ref is not None and (not isinstance(ref, str) or self.refs.get(ref)):
                 raise _form('ref must be a text that no other item of the send has.')
-            handlers = {NEW: self._new, CHANGE: self._change, REMOVAL: self._removal, 'extend': self._extend,
-                        RETURN: self._return, 'clips': self._clips}
+            handlers = {NEW: self._new, CHANGE: self._change, REMOVAL: self._removal, EXTEND: self._extend,
+                        RETURN: self._return, CLIPS: self._clips}
             handler = handlers.get(item['type']) if isinstance(item.get('type'), str) else None
             if handler is None:
                 raise _form(f"type must be one of {', '.join(handlers)}.")
@@ -495,7 +497,7 @@ def _said_already(suggestion, words):
 
 def _in_order(citations):
     """Speech by time, then titles, then summaries."""
-    return sorted(citations, key=lambda c: ((SPEECH, 'title', SUMMARY).index(c['source']), c['time'] or 0))
+    return sorted(citations, key=lambda c: (SOURCES.index(c['source']), c['time'] or 0))
 
 
 def _without(ids, answer):

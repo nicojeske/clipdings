@@ -22,6 +22,7 @@ UNDONE = 'undone'  # `deleted` of an entry whose accept was undone, as if it had
 BRIEF, REVIEW_NOTE, CAPTION = ORIGINS = ('brief', 'review_note', 'caption')  # where a human's words are from
 
 NEW, CHANGE, REMOVAL = 'new', 'change', 'removal'  # what a suggestion proposes
+EXTEND, CLIPS = 'extend', 'clips'  # further items of a run, beside RETURN: more for one that waits, Clips for a gag
 # States of a suggestion. COVERED: a hand edit already said all of it, so it disappeared.
 WAITING, ACCEPTED, NOT_YET, NEVER, COVERED = 'waiting', 'accepted', 'not_yet', 'never', 'covered'
 # What can happen to a suggestion -> its state afterwards.
