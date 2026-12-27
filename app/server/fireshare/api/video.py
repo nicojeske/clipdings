@@ -274,12 +274,13 @@ def _rebuild_derived_async(video, paths, heights, start_time=None, end_time=None
 @accepts_api_token
 @login_required
 def get_clip_context(video_id):
-    """Member read path: a Clip's Clip Context for any logged-in user (no private/password check)."""
+    """Member read path: a Clip's Clip Context for any logged-in user (no private/password check).
+    Only an admin's names the Lore Entries that list the Clip."""
     from ..library_api.context import assemble_clip_context
     video = Video.query.filter_by(video_id=video_id).first()
     if video is None:
         return jsonify(error='Clip not found'), 404
-    return jsonify(assemble_clip_context(video))
+    return jsonify(assemble_clip_context(video, lore=current_user.admin))
 
 
 @api.route('/api/videos')

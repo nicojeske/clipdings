@@ -69,6 +69,26 @@ The keys of `discord_tag_mentions` are tag IDs.
 
 ---
 
+### Lore Suggestions on Discord
+
+When an agent sends [Lore Suggestions](ApiTokens.md#lore-suggestions), Fireshare can tell the admins on Discord that they wait. This has a webhook of its own, **Discord Webhook URL for Lore Suggestions** on the Integrations page, below the one for new videos. While it is empty, no message is sent. Nothing about lore ever goes to the webhook for new videos.
+
+> The message shows every explanation in full, private facts included, and Discord stores it. Use a channel that only admins can read.
+
+There is one message for each run that brought new or returned suggestions:
+
+- Each suggestion stands in it with its kind, name, explanation and reason, marked **New** or **Returned** (it was dismissed as "not yet" and came back with new evidence). Quotes are left out. The name links to the suggestion.
+- New ones come first, in as many as fit into one Discord message (about 6,000 characters). The rest is counted, "and 14 more", with a link to the Suggestions page. A single explanation of more than about 2,600 characters, or a reason of more than 800, is shortened.
+- Waiting suggestions that were extended, and clips that joined gags, are a line of counts each. A run that brought nothing else sends no message, and neither does a trial or a repeated run.
+
+If Discord can't be reached or refuses the message, the suggestions are stored all the same. The message isn't sent again; the server's log says what went wrong, without the webhook's address.
+
+The links need the server's address: the `DOMAIN` environment variable or the shareable link domain in the settings. Without it the message is sent without links.
+
+**Test Lore Webhook** sends a sample to the address in the field, saved or not. In `config.json` the setting is `integrations.lore_discord_webhook_url`; there is no environment variable for it.
+
+---
+
 ### Waiting for Transcodes
 
 By default a notification goes out as soon as a new video is added, while its lower qualities (1080p, 720p, 480p) may still be transcoding. Anyone who opens the link straight away then plays the full-size original.

@@ -5,6 +5,7 @@ import { AuthService, ConfigService } from '../../services'
 import SnackbarAlert from '../alert/SnackbarAlert'
 import logo from '../../assets/logo.png'
 import { getSetting, setSetting } from '../../common/utils'
+import { safeNext } from '../../common/nextPath'
 
 const inputSx = {
   '& .MuiOutlinedInput-root': {
@@ -34,12 +35,6 @@ const submitButtonSx = {
 }
 
 // Codes the Discord callback redirects back with (auth.py, _discord_fail).
-// Only a same-site path: `//host` would send the user to another site after login.
-function safeNext(value) {
-  if (!value || !value.startsWith('/') || value.startsWith('//') || value.startsWith('/\\')) return null
-  return value
-}
-
 const DISCORD_ERRORS = {
   denied: 'Discord sign-in was cancelled.',
   state: 'Your Discord sign-in expired. Please try again.',

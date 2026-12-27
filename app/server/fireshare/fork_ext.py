@@ -4,6 +4,8 @@
 - `on_clip_deleted(video_id)`: stage the deletion of every fork row and file tied to a Clip
   (`api.helpers.delete_video_files`). It never commits; the caller's own commit covers it.
 - `on_clips_reset()`: the same for every Clip at once (admin "reset database").
+
+A deleted Person or User needs no hook: ORM relationships unlink the fork rows that name them.
 """
 import os
 
@@ -11,7 +13,8 @@ from . import db, logger
 
 
 def register(app, init_schedule=False):
-    from .group_lore import group_lore_admin
+    from .group_lore.routes import group_lore_admin
+    from .group_lore.suggestion_routes import lore_suggestions_api
     from .library_api import library_api
     from .library_api.tokens import api_tokens_admin
     from .persons.routes import persons_api
@@ -20,8 +23,8 @@ def register(app, init_schedule=False):
     from .review.routes import review_api
     from .enrichment.routes import enrichment_admin
     from .enrichment.clip_status import clip_enrichment
-    for blueprint in (group_lore_admin, library_api, api_tokens_admin, persons_api, speakers_api, voices_api,
-                      corrections_api, review_api, enrichment_admin, clip_enrichment):
+    for blueprint in (group_lore_admin, lore_suggestions_api, library_api, api_tokens_admin, persons_api, speakers_api,
+                      voices_api, corrections_api, review_api, enrichment_admin, clip_enrichment):
         app.register_blueprint(blueprint)
 
     from . import enrichment
@@ -36,10 +39,13 @@ def register(app, init_schedule=False):
 def on_clip_deleted(video_id):
     from . import compilation, source_note
     from .enrichment import cleanup
+    from .group_lore import service as lore, suggestions as lore_suggestions
     try:
         cleanup.delete_for_video(video_id)
         source_note.forget(video_id)
         compilation.forget(video_id)
+        lore.forget_clip(video_id)
+        lore_suggestions.forget_clip(video_id)
     except Exception as e:
         logger.error(f"Could not clear fork data for video {video_id}: {e}")
 

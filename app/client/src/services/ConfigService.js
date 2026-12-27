@@ -12,6 +12,10 @@ const service = {
       config,
     })
   },
+  // A sample of the message about new Lore Suggestions, to this address. A refusal is {error}.
+  testLoreWebhook(url) {
+    return Api().post('/api/admin/group-lore/test-webhook', { webhook_url: url })
+  },
   resetDatabase(options) {
     const payload = options ? { options } : undefined
     return Api().post('/api/admin/reset-database', payload)

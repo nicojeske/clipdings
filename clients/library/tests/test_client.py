@@ -28,7 +28,7 @@ def test_login_with_good_token_saves_config_mode_600(server_url, token):
     assert result["config"] == str(path)
     assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
     # the saved config is enough to work without env vars
-    assert fireshare_lib.lore() == {"note": "", "terms": [], "hash": ""}
+    assert fireshare_lib.lore() == {"note": "", "terms": [], "hash": "", "entries": []}
 
 
 def test_login_with_bad_token_fails_and_writes_nothing(server_url):
@@ -74,14 +74,24 @@ def test_unknown_clip_is_not_found(credentials):
         fireshare_lib.clip("nope")
 
 
-def test_lore_returns_group_lore(credentials, app):
-    from fireshare.group_lore import save_group_lore
+def test_lore_returns_the_note_the_terms_and_the_entries(credentials, admin_client, upload, app):
+    entry = admin_client.post("/api/admin/group-lore/entries", json={
+        "kind": "person", "name": "Hansi", "explanation": "Hans is the loud one.", "spellings": ["Hansi", "Kasi"]
+    }).get_json()
+    vid = upload("loud")
+    from fireshare import db
+    from fireshare.group_lore import service
     with app.app_context():
-        save_group_lore("Hans is the loud one.", ["Hansi", "Kasi"], None)
+        service.add_clip(service.get_entry(entry["id"]), vid, [{"quote": "Hansi!", "source": "speech", "time": 0.5}])
+        db.session.commit()
     result = fireshare_lib.lore()
-    assert result["note"] == "Hans is the loud one."
+    assert "Hans is the loud one." in result["note"]
     assert result["terms"] == ["Hansi", "Kasi"]
     assert result["hash"]
+    [read] = result["entries"]
+    assert read["name"] == "Hansi" and read["clips"][0]["video_id"] == vid
+    assert read["clips"][0]["citations"] == [{"time": 0.5, "quote": "Hansi!", "source": "speech"}]
+    assert fireshare_lib.clip(vid)["lore"] == [{"id": entry["id"], "kind": "person", "name": "Hansi", "times": [0.5]}]
 
 
 def test_clips_range_is_berlin_by_default_and_inclusive(credentials, upload, set_recorded_at):
@@ -150,7 +160,7 @@ def test_cli_login_then_commands(server_url, token, upload, capsys):
     assert code == 0 and json.loads(out)["clip"]["title"] == "cli-clip"
 
     code, out, _ = run_cli(capsys, "lore")
-    assert code == 0 and json.loads(out) == {"note": "", "terms": [], "hash": ""}
+    assert code == 0 and json.loads(out) == {"note": "", "terms": [], "hash": "", "entries": []}
 
 
 def test_cli_login_bad_token_exits_nonzero_and_writes_nothing(server_url, capsys):

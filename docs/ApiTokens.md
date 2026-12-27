@@ -3,7 +3,8 @@
 API tokens let a script, a capture box, or any other tool push videos and
 images into Fireshare without a password and without a browser session. They
 also let such a tool, SteamReplay for one, read and correct the transcripts of
-the clips its owner may review (see [Reading and correcting transcripts](#reading-and-correcting-transcripts)).
+the clips its owner may review (see [Reading and correcting transcripts](#reading-and-correcting-transcripts)),
+and the token of an admin's account sends and judges [Lore Suggestions](#lore-suggestions).
 
 A token belongs to one user and carries nothing of its own: every request re-reads
 that account, so the upload lands with the owner's name on it and obeys whatever
@@ -367,12 +368,12 @@ curl https://fireshare.example.com/api/upload/token \
 
 ## Reading and correcting transcripts
 
-Besides the upload routes, the token is accepted on this list of routes, and on no
-other. Send it the same way (`Authorization: Bearer fsk_...`).
+Besides the upload routes and those for [Lore Suggestions](#lore-suggestions), the token is
+accepted on this list of routes, and on no other. Send it the same way (`Authorization: Bearer fsk_...`).
 
 | Route | Does |
 | --- | --- |
-| `GET /api/clips/<id>/context` | the clip's Clip Context |
+| `GET /api/clips/<id>/context` | the clip's Clip Context; `lore`, the Lore Entries that list the clip, is only in it when the token's owner is an admin |
 | `GET /api/clips/<id>/speakers` | `{speakers, persons}`: the speakers with Person suggestions, and the Persons to pick from |
 | `PUT /api/clips/<id>/speakers/<label>` | set a speaker's Person: `{"person_id": int \| null}`; the answer's `correction` is the correction it wrote into, or `null`; `previous_saved_by` is who had saved that one last, if not the token's owner, else `null` |
 | `PUT /api/clips/<id>/correction` | save a correction: `{"extends": id \| null, "revision": int \| null, "words": [...], "persons": {...}}`, see below |
@@ -579,6 +580,341 @@ or edit permission: any valid token, or a browser session, will do. The server k
 nothing: no audio, no Speaker, no voice sample, and Voice Profiles learn nothing from
 it. `400` for malformed input or an excerpt outside the audio, `413` for audio over
 5 minutes, `503` when the voice embedder is not installed (`requirements-enrichment.txt`).
+
+## Lore Suggestions
+
+An agent that looks for lore in the clips proposes Lore Entries here, and an admin judges them.
+Group Lore itself (the entries, the note, the Lore Terms) is read with a library token, from
+`GET /api/library/group-lore`, and edited by hand only in the browser.
+
+| Route | Does | Token of an admin | Admin in the browser |
+| --- | --- | --- | --- |
+| `GET /api/lore` | everything an agent reads before it looks | yes | yes |
+| `POST /api/lore/runs` | send what a run found, as a trial or for real | yes | no (`401`) |
+| `GET /api/lore/suggestions` | `persons`, `suggestions` and `deleted_entries` of the read above | yes | yes |
+| `GET /api/lore/suggestions/count` | `{"waiting": 3}` | yes | yes |
+| `POST /api/lore/judgements` | accept, dismiss, take back, undo | yes | yes |
+
+The token's account must be an admin, checked on every call. All errors are
+`{"error": "<in words>"}`:
+
+| Status | Meaning |
+| --- | --- |
+| `400` | the body as a whole is malformed; nothing was stored |
+| `401` | no token, or an unknown one |
+| `403` | a library token (`fsr_`), or an account that is no admin; the text says which |
+| `409` | the run number was used for another send, see below |
+| `429` | too many unknown tokens from this address |
+
+A single item or judgement that is refused never changes the status: the answer is `200`, and says
+so at that item.
+
+### Reading
+
+`GET /api/lore` is all of one moment:
+
+```json
+{
+  "as_of": "2026-12-27T10:00:00+00:00",
+  "persons": [{"id": 3, "name": "Ana"}],
+  "entries": [],
+  "deleted_entries": [],
+  "suggestions": [],
+  "corrected_words": [{"video_id": "0a1b2c", "time": 12.4, "heard": "the funk", "corrected": "the flunk"}]
+}
+```
+
+* `persons`: whom `person_ids` may name.
+* `entries`: Group Lore as it is now.
+* `deleted_entries`: the entries an admin deleted by hand, in the same shape plus
+  `"deleted": {"at", "by"}`. They count as "never".
+* `suggestions`: all of them, in every state, the oldest first. One that disappeared is not in it.
+* `corrected_words`: where a human corrected a transcript, what speech recognition had heard and
+  what it was. Only replaced words; differences in case and punctuation are no corrections. `time`
+  is the second in the clip.
+
+An **entry**:
+
+```json
+{
+  "id": "5f0c...", "version": "9b1d...", "kind": "gag", "name": "The lamp",
+  "explanation": "Somebody always walks into the lamp.", "spellings": ["the lamp again"], "misheard": ["the lamb again"],
+  "persons": [{"id": 3, "name": "Ana"}],
+  "clips": [{"video_id": "0a1b2c", "title": "Lights out", "recorded_at": "2026-05-01T19:00:00+00:00",
+             "uploaded_at": "2026-05-02T08:00:00+00:00", "night": "2026-05-01", "trim": null,
+             "added_at": null, "new": false,
+             "citations": [{"time": 4.0, "quote": "the lamp again", "source": "speech"}]}],
+  "words": [{"text": "The lamp is a running gag.", "origin": "brief", "compilation": "May reel",
+             "written_at": "2026-05-09T18:00:00+00:00", "video_id": null, "clip": null}],
+  "began": "suggestion", "last_change": {"at": "2026-05-10T18:00:00+00:00", "by": null},
+  "removed_clips": [{"video_id": "3d4e5f", "title": "Quiet round", "removed_at": "2026-05-11T18:00:00+00:00", "removed_by": null}]
+}
+```
+
+* `kind` is `person`, `fact`, `gag` or `word`. `version` changes with every edit of the parts; a
+  suggested change or removal names it.
+* `night` is the date of the clip's Gaming night: by its recording time, else its upload time, in
+  Europe/Berlin, where a night lasts until 6 am.
+* `added_at` is `null` for a clip that was there when the entry was accepted, else when the agent
+  added it. `new`: no admin has looked at it yet. `trim` is `{"start", "end"}` for a trimmed clip;
+  citations keep the seconds of the whole clip.
+* `clip` of a human's words is the clip they are about (`video_id`), with `title`, `recorded_at`,
+  `uploaded_at`, `night` and `trim`, or `null`.
+* `removed_clips`: an admin said that these don't show the gag. They can't be cited for it again.
+* `by`, `removed_by` and `dismissed_by` are always
+  `{"username", "display_name", "name", "avatar_url"}`, or `null` once the account is gone.
+
+A **suggestion**:
+
+```json
+{
+  "id": "c41a...", "version": "2f9e...", "type": "change", "state": "waiting",
+  "entry": {"id": "5f0c...", "kind": "gag", "name": "The lamp", "deleted": false}, "same_as": null,
+  "parts": {"explanation": "Somebody always walks into the lamp, mostly Bo."},
+  "old": {"explanation": "Somebody always walks into the lamp."}, "now": {"explanation": "Somebody always walks into the lamp."},
+  "choose": [], "reason": "It was Bo in three clips.",
+  "differs_from": [{"of": "entry", "id": "77aa...", "kind": "gag", "name": "The ladder", "why": "Another thing to walk into."}],
+  "clips": [{"video_id": "6a7b8c", "title": "Dark corner", "recorded_at": "2026-06-01T19:00:00+00:00",
+             "uploaded_at": "2026-06-02T08:00:00+00:00", "night": "2026-06-01", "trim": null, "new": false, "struck": false,
+             "citations": [{"time": 9.5, "quote": "Bo, the lamp!", "source": "speech"}]}],
+  "nights": 1,
+  "words": [], "sent_at": "2026-06-03T09:00:00+00:00", "came_back": null, "judged": null
+}
+```
+
+* `type` is `new`, `change` or `removal`.
+* `state` is `waiting`, `accepted`, `not_yet` or `never`.
+* `parts` is what the agent proposed, also after an accept with edits: all parts of a new entry,
+  only the changed ones of a change, `{}` for a removal. `old` is the entry's text when the change
+  was suggested; of an accepted change or removal it has all parts from before.
+* `now` has the parts of a change as the entry has them now. `choose` names those an admin edited
+  since, so that accepting needs a choice.
+* `entry` is the entry to change or remove, or the one a `new` suggestion became. `same_as` is the
+  entry that says the same, for a removal.
+* `new` on clips and words marks the later evidence with which a "not yet" came back; `came_back`
+  is then `{"dismissed_at", "dismissed_by"}`. `struck`: the admin accepted without this clip.
+* `judged` is `{"at", "by", "edited"}` once it isn't waiting. `edited`: accepted, but not just as
+  proposed.
+
+A suggestion disappears by itself when nothing is left to judge: its entry was deleted, an edit by
+hand already says all of it, or its last clip was deleted and it has no words. An entry's
+suggestions are there again when its deletion is taken back.
+
+### Sending
+
+One send holds everything a run found:
+
+```bash
+curl -X POST https://fireshare.example.com/api/lore/runs \
+  -H "Authorization: Bearer fsk_your_token_here" \
+  -H "Content-Type: application/json" \
+  -d '{"trial": true, "items": [ ... ]}'
+```
+
+1. Send with `"trial": true`: everything is checked and nothing is stored. No `run` is needed.
+2. Correct what was refused.
+3. Send with a `run`, a text of up to 64 characters that no other send has (a UUID, say). The same
+   checks run again. If something changed in between, that item is refused; leave it to a later
+   run.
+
+If the connection breaks, send the same body with the same `run` again: what was stored is not
+stored twice, and the answer is the one from the first time, with `"repeated": true`. The same
+`run` with other items is a `409` with `"code": "run_used"`.
+
+A send has at most 500 items. They are checked in order, each against the library and the items
+before it. The answer has one entry per item, in the same order:
+
+```json
+{"run": "0b6e...", "trial": false, "repeated": false, "items": [
+  {"ok": true, "type": "new", "ref": "a", "suggestion_id": "c41a...", "dropped": []},
+  {"ok": false, "code": "nights", "error": "A gag needs clips from 3 Gaming nights ...", "nights": 2, "dropped": []}
+]}
+```
+
+In a trial the id of a suggestion that would be new is `null`.
+
+#### The items
+
+**A new entry:**
+
+```json
+{"type": "new", "ref": "a", "reason": "It comes up every other night.",
+ "parts": {"kind": "gag", "name": "The lamp", "explanation": "Somebody always walks into the lamp.",
+           "spellings": ["the lamp again"], "misheard": ["the lamb again"], "person_ids": [3]},
+ "clips": [{"video_id": "0a1b2c", "citations": [{"quote": "the lamp again", "source": "speech", "time": 4}]}],
+ "words": [{"text": "The lamp is a running gag.", "origin": "brief", "compilation": "May reel",
+            "written_at": "2026-05-09T18:00:00+00:00", "video_id": null}],
+ "differs_from": {"77aa...": "Another thing to walk into."}}
+```
+
+**A change** has only the parts it changes, and `entry_version` is the entry's `version` as it was
+read:
+
+```json
+{"type": "change", "entry_id": "5f0c...", "entry_version": "9b1d...", "reason": "...", "parts": {"spellings": ["the lamp again", "lamp!"]},
+ "clips": [], "words": [], "differs_from": {}}
+```
+
+**A removal**, for an entry that is contradicted (cite what contradicts it) or double (name the
+entry that says the same in `same_as`; what only the double one has goes there as a change):
+
+```json
+{"type": "removal", "entry_id": "5f0c...", "entry_version": "9b1d...", "reason": "...", "same_as": "77aa...", "clips": [], "words": []}
+```
+
+**More for a waiting suggestion** (`extend`), or **a "not yet" that returns** (`return`).
+`version` is the suggestion's as it was read. Clips, quotes and words join the ones that are
+there; `parts` and `reason` replace what they name. Everything but the first three keys may be
+left out:
+
+```json
+{"type": "extend", "suggestion_id": "c41a...", "version": "2f9e...", "parts": {"name": "The lamps"}, "reason": "...",
+ "clips": [], "words": [], "differs_from": {}}
+```
+
+**Clips for an accepted gag.** They join it at once, nobody has to accept them:
+
+```json
+{"type": "clips", "entry_id": "5f0c...", "clips": [{"video_id": "9d0e1f", "citations": [{"quote": "not the lamp", "source": "speech"}]}]}
+```
+
+The answer is `{"ok": true, "type": "clips", "entry_id", "added": ["9d0e1f"], "dropped": []}`.
+`added` are the clips the gag didn't list yet; a further quote of a listed one is taken without
+being named there.
+
+The keys of an item:
+
+* `parts`: `kind`, `name` (at most 200 characters), `explanation` (required, except for a `word`),
+  `spellings`, `misheard`, `person_ids`. No misheard spelling may also be a spelling. A list is
+  always the whole new list.
+* `clips`: `source` is `speech`, `title` or `summary`. `time` may be left out: Fireshare finds the
+  second of a speech quote itself, and with several it takes the one nearest to `time`.
+* `words`: a human's own words. `origin` is `brief`, `review_note` or `caption`. `written_at` is
+  an ISO time with a UTC offset. `compilation`, `written_at` and `video_id` may be left out or
+  `null`. That a human wrote them is for the sender to check.
+* `differs_from`: `{"<id>": "<why>"}`, see the overlaps below.
+* `ref`: a name for this item, so that `differs_from` of another item of the same send can use it
+  in place of an id. It comes back in the answer.
+
+#### What is checked
+
+**Evidence.** Each quote must be in its clip: word for word, but case, punctuation and line breaks
+don't matter. A speech quote is looked for in the corrected transcript. Evidence that doesn't hold
+is left out, and the item is taken if the rest still holds. `dropped` names it as
+`{"video_id", "quote", "source", "why"}`, also in a refusal that has to do with the evidence.
+
+| `why` | |
+| --- | --- |
+| `not_in_clip` | the clip doesn't have this quote in this source |
+| `unknown_clip` | there is no such clip |
+| `compilation` | a Highlight Compilation is no evidence |
+| `summary` | a summary doesn't show a gag, only speech and titles do |
+| `removed` | an admin removed this clip from this gag |
+
+A human's words whose `video_id` doesn't hold are taken without the link; it is named with
+`"quote": null`. A clip that nobody reviewed yet is not refused, but it is no later evidence
+either (see `no_new_evidence`).
+
+**Overlap.** If a find shares a spelling, or at least half of the clips it cites, with an entry
+(also one deleted by hand) or a waiting or dismissed suggestion, it is refused until the sender
+decides: join the two, or say in `differs_from` why they are two. The admin reads that answer. For
+a change only the spellings it adds count, and its own entry is no overlap.
+
+**Repeats.** What was sent before doesn't come back as another suggestion, whatever `differs_from`
+says:
+
+* A new entry with the very same `parts` as a suggestion that waits or was dismissed, or that was
+  accepted and whose entry still stands or was deleted by hand.
+* A change with the very same `parts` as a dismissed one of the same entry.
+* A removal for the same reason as a dismissed one of the same entry. There are two kinds of reason:
+  the entry that says the same (`same_as`; each other entry is another reason), and, without
+  `same_as`, that the entry is contradicted, whatever is cited for it.
+
+An `extend` or `return` can't turn a suggestion into such a repeat either. After "not yet" the way
+is `return`, with later evidence.
+
+The codes of a refused item. Each has an `error` in words beside it:
+
+| `code` | Meaning | What to do |
+| --- | --- | --- |
+| `form` | A key or value is wrong; `error` says which. | Correct it. |
+| `no_evidence` | Nothing it cites holds. | See `dropped`. |
+| `nights` | A new gag needs clips from 3 Gaming nights by speech or title, or a human's words. `nights` is how many it has. | Leave it until there are more. |
+| `overlap` | `overlaps`: `[{"of": "entry" \| "suggestion", "id", "kind", "name", "state", "spellings", "clips"}]`: what they share. `state` is `entry`, `waiting`, `not_yet` or `never` (an entry deleted by hand is `never`). For another item of this send there is its `ref`; in a trial its `id` is `null`. | Join it, or explain it in `differs_from`. |
+| `waiting` | A suggestion waits for this entry already, or one for a new entry with the same parts (`suggestion_id`), or the "not yet" to return waits again. | Extend that one. |
+| `not_yet` | This was dismissed as "not yet"; `suggestion_id` is that suggestion when it was sent anew. | Return it when there is later evidence. |
+| `never` | This was dismissed as "never" (`suggestion_id`, as above), or its entry was deleted by hand (`entry_id`, when it was sent as a new one). | Drop it. |
+| `accepted` | The suggestion to extend or return was accepted, or a new one repeats one that is an entry by now (`suggestion_id`, `entry_id`). | Change its entry, or add clips to it. |
+| `no_new_evidence` | A "not yet" returns only with a clip that was reviewed or skipped after the dismissal, or with words written after it. | Wait. |
+| `outdated` | The entry or suggestion changed since it was read. | Read again. |
+| `no_change` | The entry, suggestion or gag has all of this already. | Drop it. |
+| `gone` | The entry was removed by an accepted suggestion, or the suggestion disappeared. | Drop it. |
+| `no_gag` | Only a gag collects clips. | Suggest a change. |
+| `unknown` | There is no entry or suggestion with this id. | Read again. |
+
+### Judging
+
+```bash
+curl -X POST https://fireshare.example.com/api/lore/judgements \
+  -H "Authorization: Bearer fsk_your_token_here" \
+  -H "Content-Type: application/json" \
+  -d '{"judgements": [{"id": "c41a...", "version": "2f9e...", "verdict": "accept"}]}'
+```
+
+`id` and `version` are those of the suggestion the admin saw. Up to 500 judgements go in one call,
+each on its own.
+
+| `verdict` | Does |
+| --- | --- |
+| `accept` | The entry is made, changed or removed. Also for a dismissed suggestion. |
+| `not_yet`, `never` | Dismisses it. Also changes one kind of dismissal to the other. |
+| `take_back` | A dismissed suggestion waits again. |
+| `undo` | Takes the last judgement away again, with all it did. |
+
+`accept` can have edits. Only the form of an entry is checked then, not the 3 nights:
+
+* `"parts": {...}`: the parts as the admin wants them, for a new entry or a change. The suggestion
+  keeps what was proposed.
+* `"without_clips": ["0a1b2c"]`: cited clips that don't belong there. A gag remembers them as
+  removed.
+* `"choose": {"explanation": "now"}`: for each part in the change's `choose`, `"now"` (the text
+  there is) or `"suggested"`. A part in `parts` needs no choice.
+
+The answer has a result per judgement, in order, and how many wait now:
+
+```json
+{"waiting": 2, "results": [
+  {"id": "c41a...", "ok": true, "suggestion": {}, "entry": {}},
+  {"id": "d52b...", "ok": false, "code": "judged", "error": "Tim dismissed it as \"never\" at 2026-06-04T18:00:00+00:00.", "suggestion": {}}
+]}
+```
+
+`suggestion` is the suggestion as it is now, also after a refusal; `null` when it disappeared.
+`entry` is the entry as it is now, `null` when there is none. **The first judgement counts**, and
+a refused one changes nothing:
+
+| `code` | Meaning |
+| --- | --- |
+| `judged` | Somebody was faster: `error` says who did what and when. |
+| `outdated` | The suggestion or its entry changed since, also of a dismissed one. `suggestion` is the newer version: show it, then judge that `version`. |
+| `waiting` | `take_back` of a suggestion that waits already. |
+| `choice_needed` | `parts` names the parts that were edited meanwhile: send `choose`. |
+| `gone` | The entry was deleted, or the entry says all of it by now: nothing is left to judge. Also for `take_back` and `undo` when it can't wait again, because its clips were deleted and it cites no words. |
+| `other_waits` | It can't wait again, because another suggestion (`waiting_id`) waits for the same entry. Also for an `undo` that would bring back a third one, which the accept had made disappear. |
+| `entry_changed` | `undo`: somebody edited or deleted the entry since, and undoing would overwrite that. |
+| `nothing_to_undo` | Nobody judged it since the agent sent or returned it. |
+| `form`, `unknown` | As for a send. |
+
+**Undo** takes the `version` that came back with the judgement. It works as long as nobody judged
+the suggestion since; new clips in the gag or a changed text elsewhere don't matter. An accepted
+new entry is gone again without counting as "never", an accepted change or removal gets the old
+text back, and the suggestion is what it was before: waiting or dismissed. Accepted again, a new
+entry has the same id, the clips that had joined it and the ones an admin had removed from it. Undoing again goes one
+judgement further back.
+
+**An entry deleted by hand** comes back with `{"entry_id": "5f0c...", "verdict": "take_back"}`.
+The result is `{"entry_id", "ok": true, "entry": {}}`, or a refusal with `unknown` or
+`not_deleted`.
 
 ## How this differs from public uploads
 

@@ -17,6 +17,7 @@ from .. import db, logger, util, discord_notify, discord_oauth, fork_ext
 from ..constants import PUBLIC_UPLOAD_WARNING, DISCORD_LOGIN_WARNING
 from ..models import Video, VideoInfo, VideoView, GameMetadata, VideoGameLink, VideoTagLink, Image, ImageInfo, ImageGameLink, ImageTagLink, ImageView, TranscodeJob, MediaFolder
 from .. import permissions as perms
+from ..group_lore import notice as lore_notice
 from ..review import settings as review_settings
 from . import api
 from .helpers import (
@@ -80,6 +81,7 @@ def get_or_update_config():
             # Strip sensitive API keys when the demo account is viewing config
             if demo_mode and current_user.username == 'demo':
                 config.get('integrations', {}).pop('steamgriddb_api_key', None)
+            lore_notice.hide_webhook(config)
             return config
         else:
             return jsonify({})
@@ -99,6 +101,7 @@ def get_or_update_config():
         if error:
             return Response(status=400, response=error)
         review_settings.keep_stored(config)  # only the enrichment settings route changes the gate
+        lore_notice.keep_webhook(config)
         config_path.write_text(json.dumps(config, indent=2))
 
         _sync_warning(PUBLIC_UPLOAD_WARNING,
