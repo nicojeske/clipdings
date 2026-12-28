@@ -21,12 +21,12 @@ class EnrichmentError(Exception):
 
 
 def is_stale(row):
-    """A done step whose stored provider, model or prompt version differs from its adapter's.
+    """A done step whose stored provider, model or prompt version is no longer one of its adapter's.
     Group Lore never makes anything stale."""
     if row.status != DONE or row.step not in registry.step_names():
         return False
     a = registry.get(row.step).adapter
-    return (row.provider, row.model, row.prompt_version) != (a.provider, a.model, a.prompt_version)
+    return (row.provider, row.model) != (a.provider, a.model) or row.prompt_version not in a.current_versions
 
 
 def key_status():

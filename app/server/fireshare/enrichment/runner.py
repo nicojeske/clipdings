@@ -91,19 +91,22 @@ def _execute(row):
     video_id, step = row.video_id, row.step
     spec = registry.get(step)
     adapter = spec.adapter
+    inp = None
     try:
         media = _media_path(video_id)
         if media is None:
             raise RuntimeError('clip no longer exists')
         prereqs = {r.step: r.output for r in EnrichmentStep.query.filter_by(video_id=video_id, status=DONE)
                    if r.step in spec.prerequisites}
-        raw, output = adapter.run(StepInput(video_id, media, prereqs))
+        inp = StepInput(video_id, media, prereqs)
+        raw, output = adapter.run(inp)
         row = EnrichmentStep.query.filter_by(video_id=video_id, step=step).first()
         if row is None:  # clip deleted while running
             return
         storage.save_raw(video_id, step, raw)
         row.status, row.output, row.last_error = DONE, output, None
-        row.provider, row.model, row.prompt_version = adapter.provider, adapter.model, adapter.prompt_version
+        row.provider, row.model = adapter.provider, adapter.model
+        row.prompt_version = inp.prompt_version or adapter.prompt_version
         row.finished_at = utcnow()
         if spec.after_done:
             spec.after_done(video_id)  # staged with the result
@@ -117,7 +120,7 @@ def _execute(row):
         row.last_error = str(e)
         row.provider = getattr(adapter, 'provider', None)
         row.model = getattr(adapter, 'model', None)
-        row.prompt_version = getattr(adapter, 'prompt_version', None)
+        row.prompt_version = (inp and inp.prompt_version) or getattr(adapter, 'prompt_version', None)
         if row.attempts >= MAX_ATTEMPTS:
             row.status, row.finished_at = FAILED, utcnow()
         else:
