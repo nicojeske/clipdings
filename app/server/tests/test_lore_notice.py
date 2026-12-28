@@ -1,6 +1,5 @@
 """The Discord message about a run that brings Lore Suggestions, as a receiver on this machine gets it."""
 import json
-import logging
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
@@ -186,15 +185,6 @@ def test_without_a_domain_the_message_comes_without_links(app, agent, webhook):
     app.config["DOMAIN"] = ""
     agent.send(told("Lamp"))
     assert "New fact: **Lamp**\n" in text_of(webhook.messages()[0])
-
-
-@pytest.fixture
-def log(app, caplog):
-    logger = logging.getLogger("fireshare")
-    logger.disabled = False  # the migrations of the app fixture turn it off
-    logger.addHandler(caplog.handler)
-    yield caplog
-    logger.removeHandler(caplog.handler)
 
 
 @pytest.mark.parametrize("failure", ["refuses", "unreachable", "no address"])
