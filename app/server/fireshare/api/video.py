@@ -19,7 +19,7 @@ from werkzeug.security import generate_password_hash, check_password_hash
 from sqlalchemy import func
 from sqlalchemy.sql import text
 
-from .. import db, logger, util, discord_notify, tracks
+from .. import db, logger, util, discord_notify, track_files, tracks
 from ..models import Video, VideoInfo, VideoView, VideoGameLink, VideoTagLink, FolderRule, MediaFolder
 from .. import permissions as P
 from . import api
@@ -64,6 +64,7 @@ def _reset_derived_videos(video_id, video_info, derived_dir, keep_crop=False):
     if not keep_crop:
         # The compare previews are cut from the crop, so a new crop moves their timestamps.
         shutil.rmtree(derived_dir / "tonemap-preview", ignore_errors=True)
+        track_files.remove(video_id)
         video_info.has_crop = False
     video_info.has_sdr = False
     video_info.has_480p = False
@@ -685,6 +686,7 @@ def handle_video_details(id):
             derived_dir = Path(current_app.config["PROCESSED_DIRECTORY"], "derived", video.video_id)
             vjson["has_custom_poster"] = (derived_dir / "custom_poster.webp").exists()
             vjson["tracks"] = tracks.clip_tracks(video)
+            vjson["track_files"] = tracks.track_files_source(video) is not None  # can they be made
             if video.info and video.info.password_hash:
                 vjson["info"]["session_unlocked"] = (
                     current_user.is_authenticated or _is_session_unlocked(video.video_id)
@@ -797,6 +799,9 @@ def handle_video_details(id):
                 # Persist the new crop time values
                 video_info.start_time = resolved_start
                 video_info.end_time   = resolved_end
+                # In the same commit: from here on the crop on disk is no longer this trim's,
+                # and a Track file must not be cut from it.
+                video_info.has_crop   = False
                 db.session.commit()
 
                 paths = current_app.config['PATHS']
@@ -1165,6 +1170,18 @@ def get_video():
                 return Response(status=403, response="Password required")
     video_path = get_video_path(video_id, subid, quality)
     return _stream_video_file(video_path)
+
+
+@api.route('/api/video/<video_id>/tracks/<track>')
+def get_track_file(video_id, track):
+    """The sound of one Track (game, mic, voice, other) of the file that plays as "Source".
+    Whoever may watch the Clip may hear it. This is the only way to a Track file for a
+    browser: nginx doesn't serve them, because it can't tell whether one is still current."""
+    if not current_user.is_authenticated:
+        video_info = VideoInfo.query.filter_by(video_id=video_id).first()
+        if video_info and video_info.password_hash and not _is_session_unlocked(video_id):
+            return Response(status=403, response="Password required")
+    return track_files.respond(video_id, track)[0]
 
 
 @api.route('/api/videos/corrupt', methods=["GET"])
