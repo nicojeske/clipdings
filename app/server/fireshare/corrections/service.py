@@ -10,7 +10,7 @@ from .. import db
 from ..clock import iso, utcnow
 from ..enrichment.models import DONE, EnrichmentStep
 from ..enrichment.steps.scribe import group_turns
-from ..persons import Person
+from ..persons import Person, forget_recorder_choice
 from ..review import service as review
 from . import Correction, new_id
 
@@ -175,7 +175,11 @@ def save(video_id, words, persons, extends, user, revision=ANY_REVISION):
     A save that starts the Correction takes over, from the Speaker rows, the Person of every
     Speaker with words that `persons` says nothing about: the saver may not have seen a name given
     since it loaded the Clip. A label mapped to None stays unnamed. Returns (the Correction's
-    meta, created, the Persons taken over as {label: person id})."""
+    meta, created, the Persons taken over as {label: person id}).
+
+    What `persons` says about the Mic's Speaker corrects the Clip's Recorder and isn't kept in the
+    Correction. Left out, it says nothing in any save: the Speaker stays the Recorder."""
+    from ..speakers.service import name_mic, persons_of_rows, recorder_on_the_mic
     lock_writes()
     correction = get(video_id)
     if extends is not None and (correction is None or correction.id != extends):
@@ -187,13 +191,16 @@ def save(video_id, words, persons, extends, user, revision=ANY_REVISION):
     now = utcnow()
     kept = {}
     if created:
-        from ..speakers.service import persons_of_rows
-        kept = persons_of_rows(video_id, {w['speaker'] for w in words} - set(persons))
+        unnamed = {w['speaker'] for w in words} - set(persons)
+        kept = {label: pid for label, pid in persons_of_rows(video_id).items() if label in unnamed}
         persons = {**persons, **kept}
         correction = Correction(id=new_id(), video_id=video_id, revision=1, created_at=now)
         db.session.add(correction)
     else:
         correction.revision += 1
+    for mic in persons.keys() & recorder_on_the_mic(video_id):
+        name_mic(video_id, persons[mic])
+        persons = {**persons, mic: None}  # the label stays, also without words
     correction.words, correction.persons = words, persons
     correction.saved_by_id, correction.saved_at = user.id, now
     review.edited(video_id, user)
@@ -206,9 +213,14 @@ def name_speaker(correction, label, person, user):
     review. Never refused as outdated: it changes one label only. The caller read `correction`
     under `lock_writes`. Returns the Correction's meta, or None, storing nothing, when it has
     no such label."""
+    from ..speakers.service import name_mic, recorder_on_the_mic
     if label not in _labels(correction):
         return None
-    correction.persons = {**(correction.persons or {}), label: person.id if person else None}
+    person_id = person.id if person else None
+    if label in recorder_on_the_mic(correction.video_id):
+        name_mic(correction.video_id, person_id)
+    else:
+        correction.persons = {**(correction.persons or {}), label: person_id}
     correction.revision += 1
     correction.saved_by_id, correction.saved_at = user.id, utcnow()
     review.edited(correction.video_id, user)
@@ -216,9 +228,10 @@ def name_speaker(correction, label, person, user):
 
 
 def revert(video_id, user, extends=None, revision=ANY_REVISION):
-    """Revert to Scribe: delete the Clip's Correction (if any) and the Clip's voice samples;
-    a reviewed or skipped Clip goes back to awaiting review. A revert that states the revision
-    it is based on (None for no Correction), and optionally the Correction's id in `extends`,
+    """Revert to Scribe: delete the Clip's Correction (if any), a Reviewer's choice of its Recorder
+    and the Clip's voice samples; a reviewed or skipped Clip goes back to awaiting review. A
+    revert that states the revision it is based on (None for no Correction), and optionally the
+    Correction's id in `extends`,
     raises CorrectionOutdated, deleting nothing, when the Correction there is now is another
     one or has another revision. With no Correction left there is nothing to protect."""
     from ..speakers.service import delete_samples_for_video
@@ -228,6 +241,7 @@ def revert(video_id, user, extends=None, revision=ANY_REVISION):
             and (revision != correction.revision or extends not in (None, correction.id)):
         raise _outdated(correction)
     delete_for_video(video_id)
+    forget_recorder_choice(video_id)
     delete_samples_for_video(video_id)
     review.edited(video_id, user)
     db.session.commit()

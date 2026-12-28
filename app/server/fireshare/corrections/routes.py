@@ -17,7 +17,10 @@ PUT    /api/clips/<video_id>/correction
        -> {id, revision, created_at, saved_by, saved_at}. 400 on a malformed body.
        A save that starts the Correction keeps the name of every Speaker with words that
        `persons` leaves out (null clears it), and then answers `kept_persons` {label: person_id}.
-DELETE /api/clips/<video_id>/correction   Revert to Scribe: deletes the Correction -> 204.
+       In a Transcript made from the Tracks the Person of `mic` is the Clip's Recorder: stating
+       another one, or null, corrects the Recorder; left out, in any save, it stays.
+DELETE /api/clips/<video_id>/correction   Revert to Scribe: deletes the Correction, and what a
+       Reviewer said about who is on the Mic -> 204.
        Optional query `revision=<int>|null` and `extends=<id>`: what the revert is based on. If
        the Correction there is now is another one or has another revision, it is refused with
        409 correction_outdated as above and nothing is deleted.

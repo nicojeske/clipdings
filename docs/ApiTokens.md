@@ -472,6 +472,15 @@ also one somebody gave after you loaded the clip. Send `null` for a name your us
 When the server took names over, the answer has `"kept_persons": {"speaker_0": 3}`. Add them to
 what you send from then on: later saves are whole, so a label left out there is unnamed.
 
+In a transcript with `"made_from": "tracks"` the speaker `mic` is everything on the Recorder's
+microphone. Its Person is the clip's Recorder, so naming it, by a save or by the speaker route,
+corrects the Recorder, and `null` makes the Recorder unknown. A revert undoes that. Therefore:
+
+* Send `mic` in `persons` only when your user changed it, and `null` when they cleared it. Left
+  out, it keeps its Person in every save, also a later one.
+* Sending the Person it already has changes nothing.
+* Don't give the label `mic` to a speaker of your own.
+
 A revert can say what it is based on, so that it can't delete what somebody else stored in the
 meantime: `DELETE /api/clips/<id>/correction?extends=<id>&revision=<n>` (`revision=null` for
 "I saw no correction"; `extends` is optional). If the correction there is now is another one or

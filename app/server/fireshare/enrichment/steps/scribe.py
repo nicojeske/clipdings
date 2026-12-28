@@ -24,6 +24,7 @@ import requests
 from ... import db, logger
 from ...models import Video, VideoGameLink
 from ...review import service as review
+from ...speakers import MIC_SPEAKER
 from ...speakers.overlap import speaker_spans
 from ...speakers.service import replace_speakers
 from ...tracks import MIX, ON_THE_CLIPS_TIME, SILENCE_DBFS, levels, silent_tracks, sound_args
@@ -54,7 +55,6 @@ _FORBIDDEN = re.compile(r'[<>{}\[\]\\]')
 _LAUGH = ('lach', 'laugh')  # "(lacht)", "(laughter)"
 UNKNOWN_SPEAKER = 'speaker_unknown'
 SPEECH_TRACKS = ('mic', 'voice')  # the Tracks that are transcribed
-MIC_SPEAKER = 'mic'  # the label of everything on the Mic; reserved for it
 # A word or laugh on a Track counts as invented when the Track is silent (SILENCE_DBFS) during it
 # and this long before and after it. A guess, as no recording to try it on existed: the models'
 # times are not exact. Stored replies can be normalised again after a change.
@@ -438,7 +438,7 @@ class ScribeAdapter(Adapter):
         # Speakers exist as soon as the Transcript does, so a confirmed Person carries
         # over a re-run without waiting for `embed` (which only adds the embeddings).
         replace_speakers(inp.video_id, {label: {'spans': [list(s) for s in spans], 'embedding': None}
-                                        for label, spans in speaker_spans(output['words']).items()})
+                                        for label, spans in speaker_spans(output['words']).items()}, output)
         review.scribe_done(inp.video_id, output)  # committed with the step's result
         return raw, output
 

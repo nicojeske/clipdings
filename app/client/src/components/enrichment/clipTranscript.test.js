@@ -120,6 +120,11 @@ describe('speakerName', () => {
     expect(speakerName(undefined, 'speaker_3')).toBe('Speaker 4')
     expect(speakerName(undefined, 'weird')).toBe('weird')
   })
+  it('calls the Mic "Recorder" until it has a name', () => {
+    expect(speakerName(undefined, 'mic')).toBe('Recorder')
+    expect(speakerName({ label: 'mic', status: 'suggested', name: 'Ana' })).toBe('Recorder')
+    expect(speakerName({ label: 'mic', status: 'confirmed', name: 'Ana' })).toBe('Ana')
+  })
 })
 
 describe('windowing a long Clip', () => {
