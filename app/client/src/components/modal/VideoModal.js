@@ -56,6 +56,7 @@ import MediaModalShell, {
 } from './MediaModalShell'
 import { GameField, TagsField } from './MediaEditFields'
 import DateField from './DateField'
+import { detailsWithoutTrim, withTrimDetails } from './trimDetails'
 import ClipContextCard from '../enrichment/ClipContextCard'
 import { dialogOpen } from '../enrichment/keyGuards'
 import { createPlayhead, trimFromInfo } from '../enrichment/clipSeek'
@@ -355,6 +356,12 @@ const VideoModal = ({
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:00`
   }
 
+  // The file that plays has changed with the trim, so the player starts anew.
+  const takeTrimDetails = (details) => {
+    setVideo((prev) => withTrimDetails(prev, details))
+    setPlayerVersion((v) => v + 1)
+  }
+
   const update = async () => {
     if (!authenticated) return
     const cropChanged = cropStart !== (vid?.info?.start_time ?? null) || cropEnd !== (vid?.info?.end_time ?? null)
@@ -414,12 +421,7 @@ const VideoModal = ({
             const res = await VideoService.getDetails(videoId)
             if (res.data?.info?.has_crop) {
               clearInterval(cropPollRef.current)
-              setVideo((prev) => ({
-                ...prev,
-                track_files: res.data.track_files,
-                info: { ...prev.info, ...res.data.info },
-              }))
-              setPlayerVersion((v) => v + 1)
+              takeTrimDetails(res.data)
               setCropProcessing(false)
               setPosterCacheKey(Date.now())
             }
@@ -431,11 +433,7 @@ const VideoModal = ({
       if (cropCleared) {
         // Only now: until the server has cleared the trim it still gives out the trimmed file
         // for the original, and the whole Tracks would play beside that.
-        const { video_id, track_files, info } = (await VideoService.getDetails(vid.video_id)).data
-        setVideo((prev) =>
-          prev.video_id === video_id ? { ...prev, track_files, info: { ...prev.info, ...info } } : prev,
-        )
-        setPlayerVersion((v) => v + 1)
+        takeTrimDetails(await detailsWithoutTrim(vid.video_id, VideoService.getDetails))
       }
     } catch {
       setAlert({ type: 'error', message: 'An error occurred trying to save changes', open: true })
