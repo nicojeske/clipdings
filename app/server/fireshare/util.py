@@ -511,8 +511,10 @@ def create_video_crop(source_path, out_path, start_time=None, end_time=None):
     Stream-copy a segment of source_path into out_path using FFmpeg.
     start_time / end_time are in seconds (float). None means file start/end.
     Uses -c copy (no re-encode) so this is fast even for large files.
+    A file with Tracks keeps them all.
     Returns True on success, False on failure.
     """
+    from . import tracks
     out_path = Path(out_path)
     # Written beside the final path and renamed in on success. nginx serves the crop in
     # place of the original as soon as it exists, and +faststart rewrites the whole file
@@ -523,7 +525,7 @@ def create_video_crop(source_path, out_path, start_time=None, end_time=None):
         cmd += ['-ss', str(start_time)]
     if end_time:
         cmd += ['-to', str(end_time)]
-    cmd += ['-i', str(source_path), '-c', 'copy', '-movflags', '+faststart', str(tmp_path)]
+    cmd += ['-i', str(source_path), *tracks.copy_args(source_path), '-c', 'copy', '-movflags', '+faststart', str(tmp_path)]
     logger.debug(f"$ {' '.join(cmd)}")
     result = sp.call(cmd)
     if result == 0:
@@ -587,6 +589,7 @@ def create_audio_extract(source_path, out_path):
     same length instead. ffmpeg has nothing to extract from it, and without an extract
     the editor had no timeline to set a crop on.
     """
+    from . import tracks
     out_path = Path(out_path)
     # Written beside the final path and renamed in on success. The audio route serves
     # whatever file is at out_path, so a partial extract from a failed run, or one still
@@ -607,7 +610,7 @@ def create_audio_extract(source_path, out_path):
         cmd = ['ffmpeg', '-v', 'quiet', '-y', '-f', 'lavfi', '-i', 'anullsrc',
                '-t', f'{duration:.3f}', *encode]
     else:
-        cmd = ['ffmpeg', '-v', 'quiet', '-y', '-i', str(source_path), '-vn', *encode]
+        cmd = ['ffmpeg', '-v', 'quiet', '-y', '-i', str(source_path), *tracks.sound_args(source_path), '-vn', *encode]
     logger.debug(f"$ {' '.join(cmd)}")
     result = sp.call(cmd)
     created = _move_into_place(tmp_path, out_path, result == 0)
@@ -1262,9 +1265,10 @@ def render_tonemap_preview(video_path, seconds, operator, out_dir, width=1280, z
 
 
 def transcode_video(video_path, out_path):
+    from . import tracks
     s = time.time()
     logger.debug(f"Transcoding video")
-    cmd = ['ffmpeg', '-v', 'quiet', '-y', '-i', str(video_path), '-c:v', 'libx264', '-c:a', 'aac', str(out_path)]
+    cmd = ['ffmpeg', '-v', 'quiet', '-y', '-i', str(video_path), *tracks.sound_args(video_path, video=True), '-c:v', 'libx264', '-c:a', 'aac', str(out_path)]
     logger.debug(f"$: {' '.join(cmd)}")
     sp.call(cmd)
     e = time.time()
@@ -1456,6 +1460,7 @@ def _build_transcode_command(video_path, out_path, height, encoder, input_decode
     which case video_filter (e.g. a tone map chain) does any conversion. input_args
     go before -i (hardware device setup); output_args before the output path.
     """
+    from . import tracks
     cmd = ['ffmpeg', '-v', 'warning', '-stats', '-y']
     if input_args:
         cmd.extend(input_args)
@@ -1463,6 +1468,7 @@ def _build_transcode_command(video_path, out_path, height, encoder, input_decode
         cmd.extend(['-c:v', input_decoder])
     cmd.append('-i')
     cmd.append(str(video_path))
+    cmd.extend(tracks.sound_args(video_path, video=True))
     cmd.extend(['-c:v', encoder['video_codec']])
     
     if 'extra_args' in encoder:
@@ -1822,7 +1828,7 @@ def create_discord_preview(video_path, out_path, limit_mb=20):
     out_path = Path(out_path)
     tmp = out_path.with_name(out_path.stem + '.encoding.mp4')
     cmd = ['ffmpeg', '-v', 'error', '-y', '-i', str(video_path),
-        '-map', '0:v:0', '-map', '0:a:0?',
+        '-map', '0:v:0', '-map', '0:a:0?',  # the first sound is the Mix of a file with Tracks
         '-vf', "scale=-2:'min(720,ih)'", '-fpsmax', '60',
         '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p',
         '-b:v', f'{video_kbps}k', '-maxrate', f'{int(video_kbps * 1.5)}k', '-bufsize', f'{video_kbps * 2}k',

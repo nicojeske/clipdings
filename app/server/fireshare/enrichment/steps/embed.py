@@ -17,6 +17,7 @@ from flask import current_app
 
 from ...speakers.overlap import merge_spans, voice_spans
 from ...speakers.service import learn_after_embed, replace_speakers
+from ...tracks import sound_args
 from ..providers import Adapter
 from ..registry import register_step
 
@@ -34,7 +35,7 @@ class EmbedderUnavailable(RuntimeError):
 
 def extract_wav(media_path, out_path):
     proc = subprocess.run(
-        ['ffmpeg', '-nostdin', '-y', '-v', 'error', '-i', str(media_path), '-vn', '-ac', '1',
+        ['ffmpeg', '-nostdin', '-y', '-v', 'error', '-i', str(media_path), *sound_args(media_path), '-vn', '-ac', '1',
          '-ar', str(SAMPLE_RATE), '-c:a', 'pcm_s16le', str(out_path)],
         capture_output=True, text=True, timeout=600)
     if proc.returncode != 0:

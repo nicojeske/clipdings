@@ -3,16 +3,22 @@
 - app: real Flask app on temp data/video/processed dirs and a temp SQLite DB
 - client / admin_client / user_client: Flask test clients (anonymous, admin, non-admin)
 - make_clip: generate a tiny ffmpeg lavfi clip (video + tone), no real footage
+- make_tracks_clip: the same with Tracks, a different tone in each (see track_clips.py)
 - the scan the upload routes launch as a subprocess runs in-process
   (see _run_scan_command in fireshare.api.upload)
 """
 import json
 import re
 import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+
+# fireshare-lib's tests load this file by its path, without this directory on theirs.
+sys.path.append(str(Path(__file__).resolve().parent))
+from track_clips import wait_for_silent_marks, write_tracks_clip  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 MIGRATIONS = REPO_ROOT / "migrations"
@@ -119,6 +125,28 @@ def make_clip(tmp_path_factory):
         return path
 
     return make
+
+
+@pytest.fixture
+def make_tracks_clip(tmp_path_factory):
+    """make_tracks_clip(name="tracks.mp4", **options) -> Path of a tiny mp4 with Tracks; the
+    options (silent, short or wrong streams) are those of `track_clips.write_tracks_clip`."""
+    out_dir = tmp_path_factory.mktemp("track-clips")
+
+    def make(name="tracks.mp4", **options):
+        return write_tracks_clip(out_dir / name, **options)
+
+    return make
+
+
+@pytest.fixture(autouse=True)
+def no_measuring_left():
+    """The background measuring of Tracks ends with its test, and forgets which Clips failed:
+    generated clips have the same id in every test."""
+    from fireshare import tracks
+    yield
+    wait_for_silent_marks()
+    tracks._failed.clear()
 
 
 def mai_reply(reply):

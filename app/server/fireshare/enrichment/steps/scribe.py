@@ -23,6 +23,7 @@ from ...models import VideoGameLink
 from ...review import service as review
 from ...speakers.overlap import speaker_spans
 from ...speakers.service import replace_speakers
+from ...tracks import sound_args
 from ...util import has_audio_stream
 from ..models import EnrichmentStep
 from ..providers import Adapter
@@ -290,7 +291,7 @@ class OpenRouterClient:
 def extract_audio(media_path, out_path):
     """Mono 16 kHz FLAC: MAI rejects some Opus files as malformed."""
     proc = subprocess.run(
-        ['ffmpeg', '-nostdin', '-y', '-v', 'error', '-i', str(media_path), '-vn', '-ac', '1',
+        ['ffmpeg', '-nostdin', '-y', '-v', 'error', '-i', str(media_path), *sound_args(media_path), '-vn', '-ac', '1',
          '-ar', '16000', '-c:a', 'flac', str(out_path)],
         capture_output=True, text=True, timeout=600)
     if proc.returncode != 0:
