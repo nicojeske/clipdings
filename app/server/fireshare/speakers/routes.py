@@ -7,7 +7,8 @@ Labels are those of the effective Transcript (the Correction's, if the Clip has 
 PUT confirms, changes (a different person_id) or clears (null) the Speaker's Person; it
 needs the review right on the Clip (`User.can_review`). On a Clip
 with a Correction it writes the Person into the Correction as a save (who and when) and
-leaves the Speaker rows alone; otherwise it sets the Speaker row's Person. It is never refused
+leaves the Speaker rows alone; otherwise it sets the Speaker row's Person. Naming `mic` in a
+Transcript made from the Tracks corrects the Clip's Recorder, with or without a Correction. It is never refused
 as outdated. `correction` in the answer is the Correction it wrote into, with its new revision:
 {id, revision, created_at, saved_by, saved_at}, or null on a Clip without one.
 404 for an unknown Clip, label or Person. Naming sends a reviewed or skipped Clip back to

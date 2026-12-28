@@ -1,5 +1,7 @@
 # MAI writes the Transcript, Scribe listens along
 
+_On a Clip with Tracks (see [ADR 0003](0003-stream-names-declare-tracks.md)) both models hear the Mic and the Voice Track, each alone, and never the Mix: up to four requests. Everything below then holds per Track, except that sentences are joined once over the words of both. Words in a stretch where the Track is silent are dropped as invented._
+
 In blind checks by ear MAI-Transcribe-2.5 beat Scribe v3 on the words and on who said them, so it now writes the Transcript. It returns no laughter and no word confidence, though. Scribe v3 therefore still hears every Clip: its laughter events are kept, and a word is marked unsure where Scribe heard nothing or surely heard something else. Both run through OpenRouter with zero data retention.
 
 ## Consequences

@@ -22,16 +22,19 @@ SILENT_BELOW = -80  # dBFS; what `heard` takes for silence, far below any tone m
 _RATE = 8000
 
 
-def write_tracks_clip(path, duration=2.0, color="red", size="160x120", levels=None, lengths=None, names=NAMES,
-                      codecs=None, default=0):
+def write_tracks_clip(path, duration=2.0, color="red", size="160x120", levels=None, lengths=None, starts=None,
+                      sounds=None, names=NAMES, codecs=None, default=0):
     """Write a small mp4 with one audio stream per entry of `names`, in that order. By default it has Tracks.
 
     `levels`: {track: peak in dBFS, None for digital silence}; `lengths`: {track: seconds} for a
-    Track that ends early; `codecs`: {track: ffmpeg encoder} (AAC otherwise); `default`: the
-    positions of the streams marked default (an int or several). A name that is no Track's plays
-    the tone of its position. Vary `color` so that two clips differ in bytes.
+    Track that ends early; `starts`: {track: seconds} for one that starts late; `sounds`: {track:
+    [(start, end)]} for one that is silent outside these seconds, or [(start, end, peak in dBFS)]
+    for one that changes its level; `codecs`: {track: ffmpeg encoder}
+    (AAC otherwise); `default`: the positions of the streams marked default (an int or several). A
+    name that is no Track's plays the tone of its position. Vary `color` so that two clips differ
+    in bytes.
     """
-    levels, lengths, codecs = levels or {}, lengths or {}, codecs or {}
+    levels, lengths, starts, sounds, codecs = (given or {} for given in (levels, lengths, starts, sounds, codecs))
     defaults = {default} if isinstance(default, int) else set(default)
     cmd = ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"color=c={color}:s={size}:r=15:d={duration}"]
     maps, options = ["-map", "0:v"], []
@@ -39,13 +42,19 @@ def write_tracks_clip(path, duration=2.0, color="red", size="160x120", levels=No
         track = name.lower()
         tone = TONES.get(track) or list(TONES.values())[i % len(TONES)]
         level, length = levels.get(track, LEVEL), lengths.get(track, duration)
-        amplitude = 0 if level is None else 10 ** (level / 20)
-        cmd += ["-f", "lavfi", "-i", f"aevalsrc={amplitude}*sin(2*PI*{tone}*t):s=44100:d={length}"]
+        loud = "+".join(f"{_amplitude(*(peak or [level]))}*between(t\\,{start}\\,{end})"
+                        for start, end, *peak in sounds.get(track, [(0, duration)])) or "0"
+        cmd += ["-itsoffset", str(starts.get(track, 0)), "-f", "lavfi", "-i",
+                f"aevalsrc=sin(2*PI*{tone}*t)*({loud}):s=44100:d={length}"]
         maps += ["-map", f"{i + 1}:a"]
         options += [f"-c:a:{i}", codecs.get(track, "aac"), f"-metadata:s:a:{i}", f"handler_name={name}",
                     f"-disposition:a:{i}", "default" if i in defaults else "0"]
     subprocess.run([*cmd, *maps, "-c:v", "libx264", "-g", "15", "-pix_fmt", "yuv420p", *options, str(path)], check=True)
     return path
+
+
+def _amplitude(peak):
+    return 0 if peak is None else 10 ** (peak / 20)
 
 
 def heard(path, start=None, length=None):

@@ -4,6 +4,9 @@ Two models hear every Clip, both through OpenRouter: MAI-Transcribe-2.5 writes t
 Speakers; Scribe v3 adds what MAI does not return, laughter and a second opinion that marks
 unsure words. The step keeps the name it had when Scribe did all of it.
 
+On a Clip with Tracks both hear the Mic and the Voice Track, each alone and never the Mix, and the
+words of both are merged by time into one Transcript (`_normalise_tracks`).
+
 Seams: `assemble_keyterms` (what the models are told to expect), `normalise` (raw replies ->
 our schema), and `OpenRouterClient.transcribe` (the HTTP call; tests swap `ADAPTER.client`).
 All times are source seconds. A model's own guesses at Speaker names are dropped.
@@ -19,11 +22,12 @@ from pathlib import Path
 import requests
 
 from ... import db, logger
-from ...models import VideoGameLink
+from ...models import Video, VideoGameLink
 from ...review import service as review
+from ...speakers import MIC_SPEAKER
 from ...speakers.overlap import speaker_spans
 from ...speakers.service import replace_speakers
-from ...tracks import sound_args
+from ...tracks import MIX, ON_THE_CLIPS_TIME, SILENCE_DBFS, levels, silent_tracks, sound_args
 from ...util import has_audio_stream
 from ..models import EnrichmentStep
 from ..providers import Adapter
@@ -50,6 +54,11 @@ _FORBIDDEN = re.compile(r'[<>{}\[\]\\]')
 
 _LAUGH = ('lach', 'laugh')  # "(lacht)", "(laughter)"
 UNKNOWN_SPEAKER = 'speaker_unknown'
+SPEECH_TRACKS = ('mic', 'voice')  # the Tracks that are transcribed
+# A word or laugh on a Track counts as invented when the Track is silent (SILENCE_DBFS) during it
+# and this long before and after it. A guess, as no recording to try it on existed: the models'
+# times are not exact. Stored replies can be normalised again after a change.
+SILENCE_ROOM_S = 0.2
 TURN_GAP_S = 2.0  # a pause this long within one Speaker starts a new turn
 SENTENCE_GAP_S = 0.8  # a pause this long ends a sentence even without a full stop
 UNSURE_LOGPROB = -0.5  # Transcripts from Scribe alone: a word below this is shown as unsure
@@ -64,6 +73,13 @@ def is_unsure(word):
         return True
     lp = word.get('logprob')
     return isinstance(lp, (int, float)) and lp < UNSURE_LOGPROB
+
+
+def made_from_tracks(transcript):
+    """Whether a Transcript (a scribe output or an effective one) was made from the Mic and the Voice
+    Track, so that `mic` in it is the Recorder's microphone. False: from the Mix, also on a Clip with
+    Tracks, and for None."""
+    return (transcript or {}).get('made_from') == 'tracks'
 
 
 def group_turns(words, word_text=lambda w: w['text']):
@@ -148,7 +164,7 @@ def _scribe_words(raw):
             if any(k in text.lower() for k in _LAUGH):
                 laughter.append({'start': round(w['start'], 3), 'end': round(w['end'], 3)})
         else:
-            words.append({'text': text, 'start': w['start'], 'confidence': w.get('confidence')})
+            words.append({'text': text, 'start': w['start'], 'end': w['end'], 'confidence': w.get('confidence')})
     return words, laughter
 
 
@@ -227,22 +243,75 @@ def mark_unsure(words, scribe_words):
 
 def normalise(raw):
     """Stored raw reply -> {language, speakers, turns, words, laughter}. `raw` is
-    {'mai': reply, 'scribe': reply or None, 'scribe_error': why it is None}, or the Scribe reply
-    alone from before MAI. ValueError when there is no usable Transcript in it; no speech is a
-    valid empty result. Without Scribe's half the Transcript has no language, laughter or
-    unsure marks, and `scribe_error` says why."""
+    {'mai': reply, 'scribe': reply or None, 'scribe_error': why it is None}, the Scribe reply alone
+    from before MAI, or {'tracks': ...} (see `_normalise_tracks`). ValueError when there is no
+    usable Transcript in it; no speech is a valid empty result. Without Scribe's half the
+    Transcript has no language, laughter or unsure marks, and `scribe_error` says why.
+
+    A Transcript from the Tracks also has `made_from` (see `made_from_tracks`), its laughs say their
+    `track`, and `scribe_errors` says per Track why Scribe's half is missing."""
+    if isinstance(raw, dict) and 'tracks' in raw:
+        return _normalise_tracks(raw['tracks'])
     if not isinstance(raw, dict) or 'mai' not in raw:
         return _normalise_scribe_only(raw)
-    words, laughter, language, error = _mai_words(raw['mai']), [], None, raw.get('scribe_error')
-    if not error:
-        try:
-            scribe_words, laughter = _scribe_words(raw.get('scribe'))
-            words = mark_unsure(words, scribe_words)
-            language = raw['scribe'].get('language')  # MAI calls some German Clips English
-        except ValueError as e:
-            error = str(e)
+    words, laughter, language, error = _add_scribe(_mai_words(raw['mai']), raw)
     out = _transcript(join_sentences(words), laughter, language)
     return {**out, 'scribe_error': error} if error else out
+
+
+def _add_scribe(words, raw, audible=list):
+    """MAI's words with what Scribe's half of the same raw reply adds: (words with their unsure
+    marks, laughter, language, None), or (the words alone, [], None, why it adds nothing).
+    `audible` takes the invented ones out of a list of words or laughs."""
+    words, error = audible(words), raw.get('scribe_error')
+    if not error:
+        try:
+            scribe_words, laughter = map(audible, _scribe_words(raw.get('scribe')))
+            # MAI calls some German Clips English
+            return mark_unsure(words, scribe_words), laughter, raw['scribe'].get('language'), None
+        except ValueError as e:
+            error = str(e)
+    return words, [], None, error
+
+
+def _track_words(track, raw):
+    """MAI's words of one Track, with the labels that its Speakers have in the Transcript: the Mic
+    is one Speaker, those of the Voice Track are numbered from 1 as they first speak."""
+    words = _mai_words(raw['mai'])
+    labels = {label: MIC_SPEAKER if track == 'mic' else f'speaker_{i}'
+              for i, label in enumerate(dict.fromkeys(w['speaker'] for w in words), 1)}
+    return [{**w, 'speaker': labels[w['speaker']]} for w in words]
+
+
+def _audible(measured):
+    """A filter for words or laughs that drops those during which the Track is silent, with
+    SILENCE_ROOM_S on both sides. `measured`: its `tracks.levels`; after their end there is no sound."""
+    step, peaks = measured['step'], measured['peaks']
+
+    def sounds(w):
+        first = int(max(0, w['start'] - SILENCE_ROOM_S) / step)
+        last = int((w['end'] + SILENCE_ROOM_S) / step)
+        return any(peak >= SILENCE_DBFS for peak in peaks[first:last + 1])
+    return lambda found: [w for w in found if sounds(w)]
+
+
+def _normalise_tracks(replies):
+    """The Transcript of a Clip with Tracks. `replies`: {'mic': one Track's raw reply, 'voice': another}
+    as in `normalise`, each also with the Track's `levels`; None for a silent Track, which wasn't sent."""
+    words, laughter, errors, languages = [], [], {}, []
+    for track in (t for t in SPEECH_TRACKS if replies[t] is not None):
+        raw = replies[track]
+        # numbered before the invented words go, so that the limit doesn't decide who is speaker_1
+        heard, laughs, language, error = _add_scribe(_track_words(track, raw), raw, _audible(raw['levels']))
+        words += heard
+        laughter += [{**laugh, 'track': track} for laugh in laughs]
+        languages.append((len(heard), language))
+        if error:
+            errors[track] = error
+    words, laughter = (sorted(found, key=lambda x: x['start']) for found in (words, laughter))
+    _, language = max(languages, key=lambda n: n[0], default=(0, None))  # the first, the Mic, on a tie
+    out = {**_transcript(join_sentences(words), laughter, language), 'made_from': 'tracks'}
+    return {**out, 'scribe_errors': errors} if errors else out
 
 
 def _normalise_scribe_only(raw):
@@ -273,10 +342,10 @@ def _normalise_scribe_only(raw):
 
 
 class OpenRouterClient:
-    def transcribe(self, model, audio_path, keyterms):
+    def transcribe(self, model, audio_path, keyterms, diarize=True):
         provider, options = PROVIDERS[model]
         path = Path(audio_path)
-        body = {'model': model, 'language': 'de', 'diarize': True, 'response_format': 'verbose_json',
+        body = {'model': model, 'language': 'de', 'diarize': diarize, 'response_format': 'verbose_json',
                 'timestamp_granularities': ['word'], 'keyterms': keyterms,
                 'input_audio': {'data': base64.b64encode(path.read_bytes()).decode(), 'format': path.suffix[1:]},
                 'provider': {'only': [provider], 'data_collection': 'deny', 'zdr': True,
@@ -288,11 +357,12 @@ class OpenRouterClient:
         return resp.json()
 
 
-def extract_audio(media_path, out_path):
-    """Mono 16 kHz FLAC: MAI rejects some Opus files as malformed."""
+def extract_audio(media_path, out_path, track=MIX):
+    """The Mix or one Track as mono 16 kHz FLAC: MAI rejects some Opus files as malformed."""
+    on_time = [] if track == MIX else ['-af', ON_THE_CLIPS_TIME]
     proc = subprocess.run(
-        ['ffmpeg', '-nostdin', '-y', '-v', 'error', '-i', str(media_path), *sound_args(media_path), '-vn', '-ac', '1',
-         '-ar', '16000', '-c:a', 'flac', str(out_path)],
+        ['ffmpeg', '-nostdin', '-y', '-v', 'error', '-i', str(media_path), *sound_args(media_path, track), '-vn',
+         *on_time, '-ac', '1', '-ar', '16000', '-c:a', 'flac', str(out_path)],
         capture_output=True, text=True, timeout=600)
     if proc.returncode != 0:
         raise RuntimeError(f'ffmpeg audio extract failed: {proc.stderr[-300:]}')
@@ -315,17 +385,41 @@ class ScribeAdapter(Adapter):
     def __init__(self, client=None):
         self.client = client or OpenRouterClient()
 
-    def _scribe(self, audio, keyterms, video_id):
+    def _mai(self, audio, keyterms, diarize=True):
+        reply = self.client.transcribe(MAI, audio, keyterms, diarize=diarize)
+        _mai_words(reply)  # an unusable reply fails the step before Scribe is asked
+        return {'mai': reply}
+
+    def _scribe(self, audio, keyterms, sound, diarize=True):
         """Scribe's half of the raw reply. A failure here must not cost the Clip its Transcript."""
         for _ in range(SCRIBE_TRIES):
             try:
-                reply = self.client.transcribe(SCRIBE, audio, keyterms)
+                reply = self.client.transcribe(SCRIBE, audio, keyterms, diarize=diarize)
                 _scribe_words(reply)
                 return {'scribe': reply}
             except (RuntimeError, ValueError, requests.RequestException) as e:
                 error = str(e)
-        logger.warning(f'No laughter or unsure words for {video_id}, Scribe failed: {error}')
+        logger.warning(f'No laughter or unsure words for {sound}, Scribe failed: {error}')
         return {'scribe': None, 'scribe_error': error}
+
+    def _hear_mix(self, inp, keyterms, folder):
+        audio = folder / f'{inp.video_id}.flac'
+        extract_audio(inp.media_path, audio)
+        raw = self._mai(audio, keyterms)
+        return {**raw, **self._scribe(audio, keyterms, inp.video_id)}
+
+    def _hear_tracks(self, inp, keyterms, folder, silent):
+        """The raw replies of a Clip with Tracks; a silent Track isn't sent. Scribe is asked once MAI
+        has answered for both, so that a retry of the step doesn't pay for Scribe again."""
+        audio, replies = {}, dict.fromkeys(SPEECH_TRACKS)
+        for track in (t for t in SPEECH_TRACKS if not silent[t]):
+            audio[track] = folder / f'{inp.video_id}-{track}.flac'
+            extract_audio(inp.media_path, audio[track], track)
+            replies[track] = {**self._mai(audio[track], keyterms, diarize=track != 'mic'),
+                              'levels': levels(inp.media_path, track)}
+        for track, path in audio.items():
+            replies[track].update(self._scribe(path, keyterms, f'{inp.video_id} ({track})', diarize=track != 'mic'))
+        return {'tracks': replies}
 
     def run(self, inp):
         keyterms, lore_hash = clip_keyterms(inp.video_id)
@@ -336,17 +430,15 @@ class ScribeAdapter(Adapter):
             output = _transcript([], [], None)
             review.scribe_done(inp.video_id, output)
             return {'skipped': 'no audio stream'}, output
+        silent = silent_tracks(Video.query.filter_by(video_id=inp.video_id).one())  # empty without Tracks
         with tempfile.TemporaryDirectory(prefix='scribe-') as tmp:
-            audio = Path(tmp) / f'{inp.video_id}.flac'
-            extract_audio(inp.media_path, audio)
-            raw = {'mai': self.client.transcribe(MAI, audio, keyterms)}
-            _mai_words(raw['mai'])  # an unusable reply fails the step before Scribe is asked
-            raw.update(self._scribe(audio, keyterms, inp.video_id))
+            raw = (self._hear_tracks(inp, keyterms, Path(tmp), silent) if silent
+                   else self._hear_mix(inp, keyterms, Path(tmp)))
         output = normalise(raw)
         # Speakers exist as soon as the Transcript does, so a confirmed Person carries
         # over a re-run without waiting for `embed` (which only adds the embeddings).
         replace_speakers(inp.video_id, {label: {'spans': [list(s) for s in spans], 'embedding': None}
-                                        for label, spans in speaker_spans(output['words']).items()})
+                                        for label, spans in speaker_spans(output['words']).items()}, output)
         review.scribe_done(inp.video_id, output)  # committed with the step's result
         return raw, output
 

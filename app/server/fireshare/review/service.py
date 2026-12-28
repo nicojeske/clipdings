@@ -44,8 +44,8 @@ def scribe_done(video_id, output):
 
 def mark_reviewed(video_id, user):
     """Mark reviewed (any Clip, also one with no Review state). A done gemini step re-runs
-    when the Transcript changed since it last read it, and Voice Profiles learn from the
-    Clip (`speakers.service.learn_at_review`). Commits."""
+    when the Transcript changed since it last read it (in one from the Tracks also a Person), and
+    Voice Profiles learn from the Clip (`speakers.service.learn_at_review`). Commits."""
     from ..enrichment.steps.gemini import rerun_if_transcript_changed
     from ..speakers.service import learn_at_review
     row = _set(video_id, REVIEWED, user)

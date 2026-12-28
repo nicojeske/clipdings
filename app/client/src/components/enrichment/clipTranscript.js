@@ -1,6 +1,7 @@
 // Pure helpers for the Transcript tab: grouping words into turns, locating the current words and
 // windowing a long list of variable-height turns. Times are source seconds (see clipSeek.js).
 import { currentWords } from './crosstalk'
+import { MIC } from './speakerStyle'
 
 // Turns with their words. The flat, time-sorted words are split to turns by time and Speaker (turns
 // of different Speakers may overlap: Crosstalk); `unsure` marks a word the transcription may have misheard
@@ -69,10 +70,11 @@ export const estimateHeight = (turn, width, indented = false) => {
   return TURN_CHROME_PX + Math.max(1, Math.ceil(turn.words.length / perLine)) * LINE_PX
 }
 
-// "Ana" for a named Speaker, "Speaker N" for anonymous ones (labels are speaker_0, speaker_1, ...).
+// "Ana" for a named Speaker, "Recorder" for an unnamed Mic, "Speaker N" for the others (speaker_0, speaker_1, ...).
 export const speakerName = (speaker, label) => {
   if (speaker && speaker.status === 'confirmed' && speaker.name) return speaker.name
   const l = (speaker && speaker.label) || label
+  if (l === MIC) return 'Recorder'
   const m = /(\d+)$/.exec(l || '')
   return m ? `Speaker ${Number(m[1]) + 1}` : l || 'Speaker'
 }

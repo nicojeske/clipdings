@@ -170,25 +170,17 @@ def test_the_discord_preview_and_the_waveform_hold_the_mix(app, admin_client, tr
     assert heard(waveform) == ["mix"]
 
 
-def test_speech_voices_and_gemini_hear_the_mix(app, admin_client, enrichment_keys, tracks_clip, scribe_client,
-                                               embedder, gemini_client, monkeypatch):
-    got = {}
+def test_gemini_hears_the_mix(app, admin_client, enrichment_keys, tracks_clip, gemini_client, monkeypatch):
+    got, complete = [], gemini_client.complete
 
-    def spy(owner, method, name):
-        original = getattr(owner, method)
-
-        def spied(*args):
-            got[name] = heard(next(a for a in args if str(a).endswith((".flac", ".wav", ".mp4"))))
-            return original(*args)
-        monkeypatch.setattr(owner, method, spied)
-
-    spy(scribe_client, "transcribe", "speech")
-    spy(embedder, "embed", "voices")
-    spy(gemini_client, "complete", "gemini")
+    def listen(proxy, prompt):
+        got.append(heard(proxy))
+        return complete(proxy, prompt)
+    monkeypatch.setattr(gemini_client, "complete", listen)
     vid = tracks_clip()
     run_enrichment(app)
     mark_reviewed(app, admin_client, vid)
-    assert got == {"speech": ["mix"], "voices": ["mix"], "gemini": ["mix"]}
+    assert got == [["mix"]]
     steps = clip_context(admin_client, vid)["steps"]
     assert {name: s["status"] for name, s in steps.items()} == dict.fromkeys(steps, "done")
 

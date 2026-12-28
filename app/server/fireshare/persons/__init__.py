@@ -54,6 +54,17 @@ class UploadRecorder(db.Model):
     person = db.relationship(Person, backref=backref('upload_recorders'))
 
 
+class RecorderChoice(db.Model):
+    """Whose Mic a Clip with Tracks has, as a Reviewer said by naming the Mic's Speaker. No row: nobody
+    did. A row without a Person: they said "nobody", or the Person has been deleted since."""
+    __tablename__ = 'recorder_choice'
+
+    video_id = db.Column(db.String(32), primary_key=True)
+    person_id = db.Column(db.Integer, db.ForeignKey('person.id', ondelete='SET NULL'), nullable=True)
+
+    person = db.relationship(Person, backref=backref('recorder_choices'))
+
+
 def person_tag_names():
     """Names of every person tag, sorted. Used as Scribe keyterms."""
     return sorted(p.name for p in Person.query.all())
@@ -90,27 +101,47 @@ def forget_upload_recorder(video_id):
     UploadRecorder.query.filter_by(video_id=video_id).delete()
 
 
+def choose_recorder(video, person_id):
+    """Stage a Reviewer's choice of who is on the Mic (None: nobody). Naming who the Recorder is
+    anyway chooses nothing, so that the Recorder goes on following the upload or the account."""
+    recorder = recorder_for(video)
+    if person_id != (recorder.id if recorder else None):
+        db.session.merge(RecorderChoice(video_id=video.video_id, person_id=person_id))
+
+
+def forget_recorder_choice(video_id):
+    """Stage the deletion of a Reviewer's choice; the caller commits."""
+    RecorderChoice.query.filter_by(video_id=video_id).delete()
+
+
 def recorder_for(video):
     """The Clip's Recorder (a Person), or None when unknown. Worked out when read, so an account
-    linked to a Person later counts. With Tracks the Person its upload named comes first, and
-    if that Person is gone the Recorder is unknown; otherwise it is the uploading account's."""
-    named = db.session.get(UploadRecorder, video.video_id)
-    if named is not None and tracks.has_tracks(video):
-        return named.person
+    linked to a Person later counts. With Tracks a Reviewer's choice comes first, then the Person
+    its upload named, and if that Person is gone the Recorder is unknown; otherwise it is the
+    uploading account's."""
+    for said_by in (RecorderChoice, UploadRecorder):
+        named = db.session.get(said_by, video.video_id)
+        if named is not None and tracks.has_tracks(video):
+            return named.person
     if video.uploaded_by is None:
         return None
     return Person.query.filter_by(user_id=video.uploaded_by).first()
+
+
+def tagged_persons(video):
+    """The Persons whose tag the Clip has, by name."""
+    tagged = (Person.query.join(VideoTagLink, VideoTagLink.tag_id == Person.tag_id)
+              .filter(VideoTagLink.video_id == video.video_id).all())
+    return sorted(tagged, key=lambda p: p.name)
 
 
 def candidate_persons(video):
     """The Clip's candidate Persons: its person tags plus its Recorder, deduped.
 
     Order: tagged Persons by name, then the Recorder when not already tagged.
-    Used to restrict Speaker suggestions.
+    Used to restrict Speaker suggestions in a Transcript from the Mix.
     """
-    tagged = (Person.query.join(VideoTagLink, VideoTagLink.tag_id == Person.tag_id)
-              .filter(VideoTagLink.video_id == video.video_id).all())
-    people = sorted(tagged, key=lambda p: p.name)
+    people = tagged_persons(video)
     recorder = recorder_for(video)
     if recorder is not None and all(p.id != recorder.id for p in people):
         people.append(recorder)
