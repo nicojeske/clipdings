@@ -2,12 +2,13 @@ import { seekTarget } from './clipSeek'
 import { mmss } from './clipContextFormat'
 
 // Tooltip / detail line of a strip item. `d` is the keyMoment for 'key' and 'payoff', else the
-// visual event ('event') or audio cue ('cue').
+// visual event ('event') or audio cue ('cue'), which may say its Track.
 export const itemTitle = (kind, d) => {
   if (kind === 'key') return `Key Moment ${mmss(d.start)} - ${mmss(d.end)}`
   if (kind === 'payoff') return `Payoff ${mmss(d.payoff)}`
   if (kind === 'event') return `${mmss(d.t)} ${d.type ? `${d.type}: ` : ''}${d.desc || ''}`
-  return `${mmss(d.t)} ${d.kind}${d.desc ? `: ${d.desc}` : ''}`
+  const track = d.track ? ` (${d.track[0].toUpperCase()}${d.track.slice(1)})` : ''
+  return `${mmss(d.t)} ${d.kind}${track}${d.desc ? `: ${d.desc}` : ''}`
 }
 
 const SOURCE_ORDER = ['ebur128', 'scribe', 'gemini']

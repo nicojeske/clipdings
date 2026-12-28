@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildTimeline, mergeLanes, nearestItem } from './clipTimeline'
+import { buildTimeline, itemTitle, mergeLanes, nearestItem } from './clipTimeline'
 
 const ctx = {
   clip: { duration: 60 },
@@ -13,6 +13,17 @@ const ctx = {
     { t: 22, source: 'ebur128', kind: 'loudness_jump' },
   ],
 }
+
+describe('itemTitle', () => {
+  it('says which Track a cue comes from', () => {
+    expect(itemTitle('cue', { t: 5, kind: 'loudness_jump', track: 'game' })).toBe('0:05 loudness_jump (Game)')
+    expect(itemTitle('cue', { t: 18, end: 20, kind: 'laughter', track: 'voice' })).toBe('0:18 laughter (Voice)')
+  })
+  it('leaves it out when it is not known', () => {
+    expect(itemTitle('cue', { t: 5, kind: 'loudness_jump' })).toBe('0:05 loudness_jump')
+    expect(itemTitle('cue', { t: 7, kind: 'cheer', desc: 'cheering' })).toBe('0:07 cheer: cheering')
+  })
+})
 
 describe('buildTimeline', () => {
   it('builds the Key Moment, events and one lane per source with cues', () => {
@@ -51,6 +62,10 @@ describe('mergeLanes', () => {
     expect(items[0].outside).toBe(true)
     expect(items[3].source).toBe('scribe')
     expect(items[3].title).toBe('0:18 laughter')
+  })
+  it('names the Track in the narrow row too', () => {
+    const cues = [{ t: 18, end: 20, source: 'scribe', kind: 'laughter', track: 'mic' }]
+    expect(mergeLanes(buildTimeline({ clip: {}, audio_cues: cues }, null))[0].title).toBe('0:18 laughter (Mic)')
   })
   it('is empty without items', () => {
     expect(mergeLanes(buildTimeline({ clip: {}, audio_cues: [] }, null))).toEqual([])
