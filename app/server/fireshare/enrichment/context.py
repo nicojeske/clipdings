@@ -59,18 +59,21 @@ def visual_section(video):
 
 
 def audio_cues_section(video):
-    """Time-coded cues from every done step that yields some, tagged by source."""
+    """Time-coded cues from every done step that yields some, tagged by source. A loudness jump and a
+    laugh say which `track` they come from, when that is known (Clips with Tracks only)."""
+    def track_of(found):
+        return {'track': found['track']} if 'track' in found else {}
     cues = []
     for r in EnrichmentStep.query.filter_by(video_id=video.video_id):
         if r.status != DONE and not (r.step == 'gemini' and r.output):  # gemini keeps serving during a re-run
             continue
         if r.step == 'ebur128':
             cues += [{'t': j['t'], 'source': 'ebur128', 'kind': 'loudness_jump',
-                      'direction': j['direction'], 'delta_lu': j['delta_lu']}
+                      'direction': j['direction'], 'delta_lu': j['delta_lu'], **track_of(j)}
                      for j in (r.output or {}).get('jumps', [])]
         elif r.step == 'scribe':
             cues += [{'t': e['start'], 'end': e['end'], 'source': 'scribe', 'kind': 'laughter',
-                      **({'track': e['track']} if 'track' in e else {})}
+                      **track_of(e)}
                      for e in (r.output or {}).get('laughter', [])]
         elif r.step == 'gemini':
             cues += [{'t': c['t'], 'source': 'gemini', 'kind': c['kind'], 'desc': c.get('desc', '')}
