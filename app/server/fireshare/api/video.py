@@ -19,7 +19,7 @@ from werkzeug.security import generate_password_hash, check_password_hash
 from sqlalchemy import func
 from sqlalchemy.sql import text
 
-from .. import db, logger, util, discord_notify, track_files, tracks
+from .. import db, logger, util, discord_notify, track_files
 from ..models import Video, VideoInfo, VideoView, VideoGameLink, VideoTagLink, FolderRule, MediaFolder
 from .. import permissions as P
 from . import api
@@ -194,7 +194,10 @@ def _rebuild_derived_async(video, paths, heights, start_time=None, end_time=None
                 return
             # Cleared again now that the lock is held: a transcode that was part-way
             # through this video when the save came in has since written its output.
-            _reset_derived_videos(video_id, vi, derived_dir, keep_crop=keep_crop)
+            # Without has_crop the crop there is may be one of an earlier trim, still being
+            # cut when the tone map changed: it is cut again.
+            keep = keep_crop and vi.has_crop and cropped_path.exists()
+            _reset_derived_videos(video_id, vi, derived_dir, keep_crop=keep)
             duration = vi.duration or 0
             title = vi.title
             assume_pq = util.stream_needs_pq_assumed(vi.vcodec) if vi.is_hdr else False
@@ -207,8 +210,8 @@ def _rebuild_derived_async(video, paths, heights, start_time=None, end_time=None
         source_path, source_duration = original_path, duration
         if start_time is not None or end_time is not None:
             # A tone map change keeps the crop it already has; only a crop change
-            # (or a missing file) cuts a new one.
-            if not (keep_crop and cropped_path.exists()):
+            # (or a missing or unfinished one) cuts a new one.
+            if not keep:
                 if not util.create_video_crop(original_path, cropped_path, start_time, end_time):
                     logger.error(f"Crop failed for video {video_id}")
                     return
@@ -685,8 +688,7 @@ def handle_video_details(id):
             vjson["view_count"] = VideoView.count(video.video_id)
             derived_dir = Path(current_app.config["PROCESSED_DIRECTORY"], "derived", video.video_id)
             vjson["has_custom_poster"] = (derived_dir / "custom_poster.webp").exists()
-            vjson["tracks"] = tracks.clip_tracks(video)
-            vjson["track_files"] = tracks.track_files_source(video) is not None  # can they be made
+            vjson.update(track_files.details(video))
             if video.info and video.info.password_hash:
                 vjson["info"]["session_unlocked"] = (
                     current_user.is_authenticated or _is_session_unlocked(video.video_id)
@@ -1170,18 +1172,6 @@ def get_video():
                 return Response(status=403, response="Password required")
     video_path = get_video_path(video_id, subid, quality)
     return _stream_video_file(video_path)
-
-
-@api.route('/api/video/<video_id>/tracks/<track>')
-def get_track_file(video_id, track):
-    """The sound of one Track (game, mic, voice, other) of the file that plays as "Source".
-    Whoever may watch the Clip may hear it. This is the only way to a Track file for a
-    browser: nginx doesn't serve them, because it can't tell whether one is still current."""
-    if not current_user.is_authenticated:
-        video_info = VideoInfo.query.filter_by(video_id=video_id).first()
-        if video_info and video_info.password_hash and not _is_session_unlocked(video_id):
-            return Response(status=403, response="Password required")
-    return track_files.respond(video_id, track)[0]
 
 
 @api.route('/api/videos/corrupt', methods=["GET"])

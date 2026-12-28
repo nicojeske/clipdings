@@ -93,7 +93,8 @@ def save(client, vid, change=lambda w: w, **persons):
     transcript = clip_context(client, vid)["transcript"]
     base = transcript["correction"] or {"id": None, "revision": None}
     resp = client.put(CORRECTION.format(vid), json={
-        "extends": base["id"], "revision": base["revision"], "persons": persons,
+        "extends": base["id"], "revision": base["revision"], "transcription": transcript["transcription"],
+        "persons": persons,
         "words": [w for w in map(change, transcript["words"]) if w]})
     assert resp.status_code in (200, 201), resp.get_data(as_text=True)
     return resp.get_json()
@@ -373,3 +374,35 @@ def test_an_imported_label_for_the_mic_names_the_recorder(admin_client, recorded
     theirs = _labels(tmp_path, [{"id": vid, "speakers": {"me": "ben"}, "words": said}])
     assert "already confirmed as someone else" in _import(theirs).output
     assert recorder(admin_client, vid) == "ana"
+
+
+def test_a_friend_keeps_name_and_voice_when_a_new_limit_for_silence_gives_them_another_label(
+        app, admin_client, recorded, monkeypatch, ana, ben):
+    from fireshare.enrichment import admin
+    from fireshare.enrichment.steps import scribe
+    monkeypatch.setattr(scribe, "SILENCE_DBFS", -80.0)
+    vid = recorded(by=ana, voice=[word("Untertitel", 0.2, 0.5), word("Tach", 1.2, 1.6, speaker=1)],
+                   sounds={"voice": [(0.1, 0.7, -70), (1.1, 1.8)]})
+    confirm_speaker(admin_client, vid, "speaker_2", ben["id"])
+    assert names_of(admin_client, vid) == {"mic": "ana", "speaker_1": None, "speaker_2": "ben"}
+    monkeypatch.setattr(scribe, "SILENCE_DBFS", -60.0)
+    with app.app_context():
+        assert admin.renormalise_scribe() == 1
+    assert names_of(admin_client, vid) == {"mic": "ana", "speaker_1": "ben"}
+    run_enrichment(app)
+    assert speakers_of(admin_client, vid)["speaker_1"]["has_voice"] is True
+
+
+def test_the_mics_speaker_says_whether_a_revert_would_bring_another_person_back(admin_client, recorded, ana, ben):
+    def chosen(vid):
+        return speakers_of(admin_client, vid)["mic"]["chosen"]
+    vid = recorded(by=ana)
+    assert chosen(vid) is False
+    assert confirm_speaker(admin_client, vid, "mic", ana["id"]).get_json()["chosen"] is False  # who it is anyway
+    assert confirm_speaker(admin_client, vid, "mic", ben["id"]).get_json()["chosen"] is True
+    assert chosen(vid) is True
+    assert "chosen" not in speakers_of(admin_client, vid)["speaker_1"]
+    revert(admin_client, vid)
+    assert chosen(vid) is False
+    confirm_speaker(admin_client, vid, "mic", None)
+    assert chosen(vid) is True

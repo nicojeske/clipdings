@@ -5,13 +5,14 @@ exactly five AAC audio streams named Mix, Game, Mic, Voice and Other in this ord
 the only default one. Every other file is a Clip without Tracks, whatever streams it has.
 
 About a file, for ffmpeg commands:
-- `sound_args(path)`: the options that pick the Mix, or one Track with `track=`.
+- `listen_args(path, track)`: the options for work that listens to the Mix or one Track, on the Clip's time.
+- `sound_args(path)`: the options that only pick the Mix, or one Track with `track=`.
 - `copy_args(path)`: the options that make a stream copy keep the Mix and all Tracks.
 - `file_has_tracks(path)`, `levels(path, track)` (how loud a Track is, moment by moment).
 
 About a Clip:
 - `has_tracks(video)`, `clip_tracks(video)` (what Clip Context and the Clip's details list),
-  `silent_tracks(video)` (measured now if it isn't yet), `track_files_source(video)`.
+  `silent_tracks(video)` (measured now if it isn't yet), `find_track_files_source(video)`.
 
 The Track files themselves are made and served by `track_files`.
 """
@@ -41,7 +42,7 @@ _NO_SOUND = -91.0  # what ffmpeg's volumedetect says of digital silence
 LEVEL_STEP_S = 0.05  # how finely `levels` looks
 # Audio filter: the sound starts at the file's second 0 and has no holes. Without it ffmpeg leaves
 # out the silence before a Track that starts late, and everything on it moves forward.
-ON_THE_CLIPS_TIME = 'aresample=async=1:first_pts=0'
+_ON_THE_CLIPS_TIME = 'aresample=async=1:first_pts=0'
 
 _THREAD = 'track-peaks'
 _RETRY_S = 600  # before the background measures a Clip again that failed
@@ -71,21 +72,19 @@ def _follow_the_contract(streams):
 
 # --- files -------------------------------------------------------------------------------
 
-def file_has_tracks(path):
-    """Whether this very file has Tracks. A trimmed Clip's file may have lost them."""
+def file_has_tracks(path, must_read=False):
+    """Whether this very file has Tracks. A trimmed Clip's file may have lost them. A file that can't be
+    read has none, or is a RuntimeError with `must_read`."""
     try:
-        return _read(path)
+        try:
+            stat = Path(path).stat()
+        except OSError as e:
+            raise RuntimeError(f'cannot read {path}: {e}') from e
+        return _probe(str(path), stat.st_ino, stat.st_size, stat.st_mtime_ns)
     except RuntimeError:
+        if must_read:
+            raise
         return False
-
-
-def _read(path):
-    """`file_has_tracks`, but a RuntimeError when the file can't be read."""
-    try:
-        stat = Path(path).stat()
-    except OSError as e:
-        raise RuntimeError(f'cannot read {path}: {e}') from e
-    return _probe(str(path), stat.st_ino, stat.st_size, stat.st_mtime_ns)
 
 
 @lru_cache(maxsize=1024)
@@ -116,15 +115,22 @@ def sound_args(path, track=MIX, video=False):
     return [*(['-map', '0:V:0'] if video else []), '-map', f'0:a:{stream}']
 
 
+def listen_args(path, track=MIX, *filters):
+    """ffmpeg output options for work that listens to the file's Mix or one Track and needs its times:
+    only this sound, a Track from the file's second 0 on, through the audio `filters`."""
+    filters = filters if track == MIX else (_ON_THE_CLIPS_TIME, *filters)
+    return [*sound_args(path, track), '-vn', *(['-af', ','.join(filters)] if filters else [])]
+
+
 def levels(path, track):
     """{'step': seconds, 'peaks': [the Track's peak in dBFS in each step from the file's second 0 on]}.
     The list ends where the Track does."""
     rate = 48000
-    meter = (f'{ON_THE_CLIPS_TIME},aresample={rate},asetnsamples=n={round(rate * LEVEL_STEP_S)}:p=0,'
+    meter = (f'aresample={rate},asetnsamples=n={round(rate * LEVEL_STEP_S)}:p=0,'
              'astats=metadata=1:reset=1:measure_perchannel=none:measure_overall=Peak_level,'
              'ametadata=mode=print:key=lavfi.astats.Overall.Peak_level:file=-')
-    proc = subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-i', str(path), *sound_args(path, track),
-                           '-af', meter, '-f', 'null', '-'], capture_output=True, text=True, timeout=1800)
+    proc = subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-i', str(path), *listen_args(path, track, meter),
+                           '-f', 'null', '-'], capture_output=True, text=True, timeout=1800)
     if proc.returncode != 0:
         raise RuntimeError(f'ffmpeg could not measure the {track} Track: {proc.stderr[-300:]}')
     return {'step': LEVEL_STEP_S, 'peaks': [max(_NO_SOUND, round(float(peak), 1))
@@ -137,20 +143,14 @@ def _original(video):
     return Path(current_app.config['PROCESSED_DIRECTORY']) / 'video_links' / f'{video.video_id}{video.extension}'
 
 
-def has_tracks(video):
-    """Whether the Clip's original file has Tracks. A trim never changes the answer."""
-    try:
-        return _original_has_tracks(video)
-    except RuntimeError:
-        return False
-
-
-def _original_has_tracks(video):
+def has_tracks(video, must_read=False):
+    """Whether the Clip's original file has Tracks. A trim never changes the answer. `must_read` as for
+    `file_has_tracks`."""
     stored = video.info.info if video.info else None
     if stored:
         return _follow_the_contract(json.loads(stored))
     # The Enrichment worker can get here before the scan has stored the streams.
-    return _read(_original(video))
+    return file_has_tracks(_original(video), must_read)
 
 
 def clip_tracks(video):
@@ -169,7 +169,7 @@ def silent_tracks(video):
     """{track: whether it is silent} of the Clip's four Tracks; {} for a Clip without Tracks. For
     work that depends on it: measures now if nobody has yet, which commits the session, and raises
     RuntimeError when the file can't be read, instead of taking the Clip for one without Tracks."""
-    if not _original_has_tracks(video):
+    if not has_tracks(video, must_read=True):
         return {}
     video_id = video.video_id
     peaks = db.session.get(TrackPeaks, video_id)
@@ -200,20 +200,12 @@ def find_track_files_source(video):
             raise NoTrackFiles('The trimmed file of this Clip is not ready.')
         path = crop
     try:
-        if _read(path):
+        if file_has_tracks(path, must_read=True):
             return path
     except RuntimeError as e:
         raise NoTrackFiles('The file of this Clip is missing or cannot be read.') from e
     raise NoTrackFiles('The trimmed file of this Clip holds only the Mix, because it was made before Fireshare '
                        'kept Tracks. Trim the Clip again to get its Tracks; its uncut source still has them.')
-
-
-def track_files_source(video):
-    """`find_track_files_source`, but None when no Track files can be made."""
-    try:
-        return find_track_files_source(video)
-    except NoTrackFiles:
-        return None
 
 
 def forget(video_id):

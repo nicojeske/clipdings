@@ -24,10 +24,9 @@ import requests
 from ... import db, logger
 from ...models import Video, VideoGameLink
 from ...review import service as review
-from ...speakers import MIC_SPEAKER
-from ...speakers.overlap import speaker_spans
-from ...speakers.service import replace_speakers
-from ...tracks import MIX, ON_THE_CLIPS_TIME, SILENCE_DBFS, levels, silent_tracks, sound_args
+from ...speakers import FROM_TRACKS, MIC_SPEAKER
+from ...speakers.service import speakers_of_words
+from ...tracks import MIX, SILENCE_DBFS, levels, listen_args, silent_tracks
 from ...util import has_audio_stream
 from ..models import EnrichmentStep
 from ..providers import Adapter
@@ -73,13 +72,6 @@ def is_unsure(word):
         return True
     lp = word.get('logprob')
     return isinstance(lp, (int, float)) and lp < UNSURE_LOGPROB
-
-
-def made_from_tracks(transcript):
-    """Whether a Transcript (a scribe output or an effective one) was made from the Mic and the Voice
-    Track, so that `mic` in it is the Recorder's microphone. False: from the Mix, also on a Clip with
-    Tracks, and for None."""
-    return (transcript or {}).get('made_from') == 'tracks'
 
 
 def group_turns(words, word_text=lambda w: w['text']):
@@ -248,7 +240,7 @@ def normalise(raw):
     usable Transcript in it; no speech is a valid empty result. Without Scribe's half the
     Transcript has no language, laughter or unsure marks, and `scribe_error` says why.
 
-    A Transcript from the Tracks also has `made_from` (see `made_from_tracks`), its laughs say their
+    A Transcript from the Tracks also has `made_from` (see `speakers.made_from_tracks`), its laughs say their
     `track`, and `scribe_errors` says per Track why Scribe's half is missing."""
     if isinstance(raw, dict) and 'tracks' in raw:
         return _normalise_tracks(raw['tracks'])
@@ -274,10 +266,9 @@ def _add_scribe(words, raw, audible=list):
     return words, [], None, error
 
 
-def _track_words(track, raw):
-    """MAI's words of one Track, with the labels that its Speakers have in the Transcript: the Mic
-    is one Speaker, those of the Voice Track are numbered from 1 as they first speak."""
-    words = _mai_words(raw['mai'])
+def _labelled(track, words):
+    """One Track's words with the labels that its Speakers have in the Transcript: the Mic is one
+    Speaker, those of the Voice Track are numbered from 1 as they first speak."""
     labels = {label: MIC_SPEAKER if track == 'mic' else f'speaker_{i}'
               for i, label in enumerate(dict.fromkeys(w['speaker'] for w in words), 1)}
     return [{**w, 'speaker': labels[w['speaker']]} for w in words]
@@ -301,16 +292,16 @@ def _normalise_tracks(replies):
     words, laughter, errors, languages = [], [], {}, []
     for track in (t for t in SPEECH_TRACKS if replies[t] is not None):
         raw = replies[track]
-        # numbered before the invented words go, so that the limit doesn't decide who is speaker_1
-        heard, laughs, language, error = _add_scribe(_track_words(track, raw), raw, _audible(raw['levels']))
-        words += heard
+        heard, laughs, language, error = _add_scribe(_mai_words(raw['mai']), raw, _audible(raw['levels']))
+        words += _labelled(track, heard)
         laughter += [{**laugh, 'track': track} for laugh in laughs]
-        languages.append((len(heard), language))
+        if language:
+            languages.append((len(heard), language))
         if error:
             errors[track] = error
     words, laughter = (sorted(found, key=lambda x: x['start']) for found in (words, laughter))
     _, language = max(languages, key=lambda n: n[0], default=(0, None))  # the first, the Mic, on a tie
-    out = {**_transcript(join_sentences(words), laughter, language), 'made_from': 'tracks'}
+    out = {**_transcript(join_sentences(words), laughter, language), 'made_from': FROM_TRACKS}
     return {**out, 'scribe_errors': errors} if errors else out
 
 
@@ -359,10 +350,9 @@ class OpenRouterClient:
 
 def extract_audio(media_path, out_path, track=MIX):
     """The Mix or one Track as mono 16 kHz FLAC: MAI rejects some Opus files as malformed."""
-    on_time = [] if track == MIX else ['-af', ON_THE_CLIPS_TIME]
     proc = subprocess.run(
-        ['ffmpeg', '-nostdin', '-y', '-v', 'error', '-i', str(media_path), *sound_args(media_path, track), '-vn',
-         *on_time, '-ac', '1', '-ar', '16000', '-c:a', 'flac', str(out_path)],
+        ['ffmpeg', '-nostdin', '-y', '-v', 'error', '-i', str(media_path), *listen_args(media_path, track),
+         '-ac', '1', '-ar', '16000', '-c:a', 'flac', str(out_path)],
         capture_output=True, text=True, timeout=600)
     if proc.returncode != 0:
         raise RuntimeError(f'ffmpeg audio extract failed: {proc.stderr[-300:]}')
@@ -435,11 +425,8 @@ class ScribeAdapter(Adapter):
             raw = (self._hear_tracks(inp, keyterms, Path(tmp), silent) if silent
                    else self._hear_mix(inp, keyterms, Path(tmp)))
         output = normalise(raw)
-        # Speakers exist as soon as the Transcript does, so a confirmed Person carries
-        # over a re-run without waiting for `embed` (which only adds the embeddings).
-        replace_speakers(inp.video_id, {label: {'spans': [list(s) for s in spans], 'embedding': None}
-                                        for label, spans in speaker_spans(output['words']).items()}, output)
-        review.scribe_done(inp.video_id, output)  # committed with the step's result
+        speakers_of_words(inp.video_id, output)
+        review.scribe_done(inp.video_id, output)  # both are committed with the step's result
         return raw, output
 
 

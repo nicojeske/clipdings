@@ -2,7 +2,8 @@
 
 GET  /api/clips/<video_id>/speakers            -> {speakers: [view], persons: [{id, name}]}
 PUT  /api/clips/<video_id>/speakers/<label>    body {person_id: int | null} -> view + {correction}
-A view is {label, name, person_id, status: confirmed|suggested|anonymous, score}.
+A view is {label, name, person_id, status: confirmed|suggested|anonymous, score, has_voice}, and for the
+Mic's Speaker also `chosen`: whether a Reviewer named it, which a revert undoes.
 Labels are those of the effective Transcript (the Correction's, if the Clip has one).
 PUT confirms, changes (a different person_id) or clears (null) the Speaker's Person; it
 needs the review right on the Clip (`User.can_review`). On a Clip

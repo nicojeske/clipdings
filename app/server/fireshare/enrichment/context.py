@@ -29,11 +29,13 @@ def transcript_section(video):
     """The effective Transcript (the Correction if there is one, else the transcribed one); each Speaker
     is confirmed, suggested or anonymous. A word the transcription was unsure about, and nobody has
     touched since, carries `unsure: true`. `made_from` is `tracks` (`mic` is then the Recorder's
-    microphone) or `mix`. `correction` is the Correction's {id, revision, created_at, saved_by,
+    microphone) or `mix`. `transcription` names the transcribed Transcript these words are, for the save
+    that starts a Correction; None when they are a Correction's. `correction` is the Correction's {id, revision, created_at, saved_by,
     saved_at}, or None."""
-    from ..corrections.service import effective_transcript, get, meta
+    from ..corrections.service import effective_transcript, fingerprint, get, meta
+    from ..speakers import made_from_tracks
     from ..speakers.service import speaker_views
-    from .steps.scribe import is_unsure, made_from_tracks
+    from .steps.scribe import is_unsure
     # Read first and kept: the session then hands the same row to the reads below, so the
     # words never come with the revision of a save made in between.
     correction = get(video.video_id)
@@ -45,6 +47,7 @@ def transcript_section(video):
             'speakers': speaker_views(video, out['speakers']),
             'turns': out['turns'],
             'words': [{**w, 'unsure': True} if is_unsure(w) else w for w in out['words']],
+            'transcription': None if correction else fingerprint(out),
             'correction': meta(correction)}
 
 

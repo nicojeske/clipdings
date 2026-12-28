@@ -3,7 +3,7 @@ import { ClipEnrichmentService } from '../../services'
 import { createAutosaver, lostEditNotice, OUTDATED_CODE, outdatedNotice, RESET_CODE } from './correctionAutosave'
 import { lostEdits } from './lostEdits'
 import { REVIEW_STATE } from './clipContextFormat'
-import { MIC } from './speakerStyle'
+import { fromTracks, MIC } from './speakerLabel'
 import { adoptPersons, adoptSession, canRedo, canUndo, firstSave, fromTranscript, isAddedInEditor, laterSave, laughterOf, record, redo, saveRoute, startSession, suggestionsOf, toSave, trimSelfOverlaps, undo } from './correctionModel'
 
 const AUTOSAVE_MS = 1500
@@ -25,7 +25,7 @@ export const RESET_NOTICE = 'The correction was reset (reverted, or replaced by 
 //     flushAndSettle(): sends a waiting edit now, resolves with the saver's state once
 //     everything is stored (or refused),
 //     speakers (the Clip Context's Speakers), laughter (lane marks), isAddedInEditor(label),
-//     review, reviewBusy, reviewError, setReviewed(on), revert()}
+//     review, reviewBusy, reviewError, setReviewed(on), revertible, revert()}
 // Review actions (setReviewed, revert) store edits first and refuse, with `reviewError`, when an
 // edit failed to save or the Correction was reset.
 export const useCorrectionEditor = (videoId, title) => {
@@ -34,6 +34,7 @@ export const useCorrectionEditor = (videoId, title) => {
   const [loadError, setLoadError] = React.useState(null)
   const [session, setSession] = React.useState(null)
   const [save, setSave] = React.useState({ status: 'idle', error: null, correctionId: null })
+  const [micChosen, setMicChosen] = React.useState(false) // a Reviewer said who is on the Mic
   const [notice, setNotice] = React.useState(null)
   const [review, setReview] = React.useState(null)
   const [reviewBusy, setReviewBusy] = React.useState(false)
@@ -75,7 +76,6 @@ export const useCorrectionEditor = (videoId, title) => {
         const correctionId = correction ? correction.id : null
         sessionRef.current = s
         knownNames.current = { ...s.doc.persons }
-        const fromTracks = Boolean(c.transcript) && c.transcript.made_from === 'tracks'
         // Stores a save as it is stated; what it says about the Mic's Person is then known.
         const store = async (stated) => {
           const stored = (await ClipEnrichmentService.saveCorrection(videoId, stated)).data
@@ -102,9 +102,10 @@ export const useCorrectionEditor = (videoId, title) => {
           // would be written into it, and make our own next save outdated.
           send: (body) =>
             namesRef.current.queue.then(async () =>
-              body.extends === null ? start(body) : store(fromTracks ? laterSave(body, knownNames.current) : body),
+              body.extends === null ? start(body) : store(fromTracks(c.transcript) ? laterSave(body, knownNames.current) : body),
             ),
           correction,
+          transcription: (c.transcript && c.transcript.transcription) || null,
           delay: AUTOSAVE_MS,
           onChange: (st) => {
             if (!current()) {
@@ -120,7 +121,7 @@ export const useCorrectionEditor = (videoId, title) => {
             load()
           },
           onOutdated: (theirs) => {
-            if (!current()) return tellLost({ ...theirs, code: OUTDATED_CODE })
+            if (!current()) return tellLost(theirs)
             setNotice(outdatedNotice(theirs, otherSaver.current))
             load()
           },
@@ -128,6 +129,7 @@ export const useCorrectionEditor = (videoId, title) => {
         saverRef.current = saver
         setCtx(c)
         setReview(c.review || null)
+        setMicChosen(((c.transcript && c.transcript.speakers) || []).some((sp) => sp.chosen))
         setSession(s)
         setSave({ status: 'idle', error: null, correctionId })
       })
@@ -173,6 +175,7 @@ export const useCorrectionEditor = (videoId, title) => {
             failedNames.current.delete(label)
             if (!alive.current) return
             reopen()
+            if (label === MIC) setMicChosen(Boolean(res.data.chosen))
             if (!n.pending) setSave((s) => (s.status === 'error' ? s : { ...s, status: 'saved' }))
           },
           (err) => {
@@ -264,7 +267,7 @@ export const useCorrectionEditor = (videoId, title) => {
       }),
     [reviewAction, videoId],
   )
-  // Revert: delete the Correction, then reload the automatic Transcript (and Review state).
+  // Revert: delete the Correction and what was said about who is on the Mic, then reload the automatic Transcript (and Review state).
   const revert = React.useCallback(
     () =>
       // The Correction is discarded, so an edit that failed to save does not matter.
@@ -290,6 +293,7 @@ export const useCorrectionEditor = (videoId, title) => {
     reviewBusy,
     reviewError,
     setReviewed,
+    revertible: Boolean(save.correctionId) || micChosen,
     revert,
     doc: session ? session.doc : null,
     persons,

@@ -1,7 +1,7 @@
 // What the volume desk of a Clip with Tracks shows and loads, in every situation. Pure functions
 // of one state; trackSound.js keeps that state and makes the sound, VolumeDesk.js draws it.
 
-const NAMES = { game: 'Game', mic: 'Mic', voice: 'Voice', other: 'Other' }
+export const TRACK_NAMES = { game: 'Game', mic: 'Mic', voice: 'Voice', other: 'Other' }
 const FULL = 100
 // The Tracks are held decoded in memory: 460 MB for 5 minutes, the longest that was tried.
 // Up to 5:00 as the player shows it, since a file cut to 5 minutes is rarely exactly that long.
@@ -62,7 +62,7 @@ export const deskView = (desk) => {
   const faders = desk.tracks.map(({ name: track, silent }) => {
     const percent = percentOf(desk.volumes[track])
     const muted = percent === 0
-    return { track, name: NAMES[track], percent, muted, silent: Boolean(silent), usable: !reason && !silent }
+    return { track, name: TRACK_NAMES[track], percent, muted, silent: Boolean(silent), usable: !reason && !silent }
   })
   return {
     faders,

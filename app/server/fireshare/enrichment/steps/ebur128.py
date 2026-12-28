@@ -4,7 +4,7 @@ The jumps are those of the Mix. On a Clip with Tracks each also says which `trac
 import re
 import subprocess
 
-from ...tracks import MIX, ON_THE_CLIPS_TIME, TRACKS, file_has_tracks, sound_args
+from ...tracks import MIX, TRACKS, file_has_tracks, listen_args
 from ..providers import Adapter
 from ..registry import register_step
 
@@ -82,10 +82,9 @@ def normalise(raw, tracks=None):
 
 def _measure(media_path, track=MIX):
     """ffmpeg's ebur128 log of the Mix or one Track."""
-    meter = 'ebur128' if track == MIX else f'{ON_THE_CLIPS_TIME},ebur128'
     proc = subprocess.run(
-        ['ffmpeg', '-nostats', '-hide_banner', '-i', str(media_path), *sound_args(media_path, track), '-vn',
-         '-af', meter, '-f', 'null', '-'],
+        ['ffmpeg', '-nostats', '-hide_banner', '-i', str(media_path), *listen_args(media_path, track, 'ebur128'),
+         '-f', 'null', '-'],
         capture_output=True, text=True, timeout=600)
     if proc.returncode != 0:
         raise RuntimeError(f'ffmpeg ebur128 failed: {proc.stderr[-300:]}')

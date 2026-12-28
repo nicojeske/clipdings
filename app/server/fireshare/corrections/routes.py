@@ -1,7 +1,8 @@
 """Session-authenticated Correction endpoints (used by the timeline editors).
 
 PUT    /api/clips/<video_id>/correction
-       body {extends: <correction id> | null, revision?: int | null, words: [word], persons: {label: person_id | null}}
+       body {extends: <correction id> | null, revision?: int | null, transcription?: string | null,
+             words: [word], persons: {label: person_id | null}}
        A word is {text, start, end, speaker, logprob?, unsure?}; send `logprob` and `unsure`
        only on untouched words.
        `extends: null` starts a Correction (201); if one exists already it is overwritten
@@ -14,6 +15,10 @@ PUT    /api/clips/<video_id>/correction
        saved_by, saved_at, by_you} (the current Correction; `by_you`: the caller's own account
        saved it last) and nothing is stored. A save without
        the key is never refused as outdated.
+       `transcription`, only read with `extends: null`, is the one the Clip Context had with the words
+       (null when it had no Transcript). If the Clip has been transcribed again since, the save is
+       refused with 409 {error, code: 'transcript_outdated'} and nothing is stored. A save without the
+       key is stored in any case; its labels then tell whether its words are from the Tracks or the Mix.
        -> {id, revision, created_at, saved_by, saved_at}. 400 on a malformed body.
        A save that starts the Correction keeps the name of every Speaker with words that
        `persons` leaves out (null clears it), and then answers `kept_persons` {label: person_id}.
@@ -43,6 +48,7 @@ corrections_api = Blueprint('corrections_api', __name__, url_prefix='/api/clips'
 
 RESET = 'correction_reset'
 OUTDATED = 'correction_outdated'
+TRANSCRIPT_OUTDATED = 'transcript_outdated'
 
 
 def _outdated(e):
@@ -66,15 +72,22 @@ def save_correction(video_id):
     revision = data.get('revision', service.ANY_REVISION)
     if revision is not service.ANY_REVISION and (revision is not None if extends is None else type(revision) is not int):
         return jsonify(error='revision must be the revision of the Correction in extends, or null with extends null.'), 400
+    transcription = data.get('transcription', service.ANY_TRANSCRIPTION)
+    if transcription is not service.ANY_TRANSCRIPTION and not isinstance(transcription, (str, type(None))):
+        return jsonify(error='transcription must be the one of the Clip Context, or null.'), 400
     try:
         words = service.parse_words(data.get('words'))
         persons = service.parse_persons(data.get('persons', {}))
     except ValueError as e:
         return jsonify(error=str(e)), 400
     try:
-        stored, created, kept = service.save(video.video_id, words, persons, extends, current_user, revision)
+        stored, created, kept = service.save(video.video_id, words, persons, extends, current_user, revision,
+                                             transcription)
     except service.CorrectionReset:
         return jsonify(error='The correction was reset.', code=RESET), 409
+    except service.TranscriptOutdated:
+        return jsonify(error='The clip was transcribed again since this version was loaded.',
+                       code=TRANSCRIPT_OUTDATED), 409
     except service.CorrectionOutdated as e:
         return _outdated(e)
     if kept:

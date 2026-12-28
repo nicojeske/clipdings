@@ -89,3 +89,19 @@ describe('nearestItem', () => {
     expect(nearestItem([], 1, 5)).toBeNull()
   })
 })
+
+describe('laughs of both sides at once', () => {
+  const laugh = (t, end, track) => ({ t, end, source: 'scribe', kind: 'laughter', track })
+  const titles = (...cues) => mergeLanes(buildTimeline({ clip: { duration: 60 }, audio_cues: cues }, null)).map((it) => it.title)
+
+  it('each names the other one too, since one bar can cover the other', () => {
+    const both = '0:14 laughter (Voice) · 0:15 laughter (Mic)'
+    expect(titles(laugh(14, 18, 'voice'), laugh(15, 16, 'mic'))).toEqual([both, both])
+  })
+
+  it('stand alone when they only follow each other, or come from one side', () => {
+    expect(titles(laugh(14, 15, 'mic'), laugh(15, 16, 'voice'))).toEqual(['0:14 laughter (Mic)', '0:15 laughter (Voice)'])
+    expect(titles(laugh(14, 16, 'mic'), laugh(15, 17, 'mic'))).toEqual(['0:14 laughter (Mic)', '0:15 laughter (Mic)'])
+    expect(titles(laugh(14, 16), laugh(15, 17))).toEqual(['0:14 laughter', '0:15 laughter'])
+  })
+})

@@ -1,7 +1,7 @@
 // Pure helpers for the Transcript tab: grouping words into turns, locating the current words and
 // windowing a long list of variable-height turns. Times are source seconds (see clipSeek.js).
 import { currentWords } from './crosstalk'
-import { MIC } from './speakerStyle'
+import { unnamedMic } from './speakerLabel'
 
 // Turns with their words. The flat, time-sorted words are split to turns by time and Speaker (turns
 // of different Speakers may overlap: Crosstalk); `unsure` marks a word the transcription may have misheard
@@ -74,7 +74,6 @@ export const estimateHeight = (turn, width, indented = false) => {
 export const speakerName = (speaker, label) => {
   if (speaker && speaker.status === 'confirmed' && speaker.name) return speaker.name
   const l = (speaker && speaker.label) || label
-  if (l === MIC) return 'Recorder'
   const m = /(\d+)$/.exec(l || '')
-  return m ? `Speaker ${Number(m[1]) + 1}` : l || 'Speaker'
+  return unnamedMic(l) || (m ? `Speaker ${Number(m[1]) + 1}` : l || 'Speaker')
 }

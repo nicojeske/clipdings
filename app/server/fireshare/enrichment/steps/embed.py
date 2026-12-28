@@ -16,12 +16,12 @@ from pathlib import Path
 
 from flask import current_app
 
+from ...speakers import MIC_SPEAKER, made_from_tracks
 from ...speakers.overlap import merge_spans, overlap_fraction, speaker_spans, subtract, voice_spans
 from ...speakers.service import learn_after_embed, replace_speakers
-from ...tracks import MIX, ON_THE_CLIPS_TIME, sound_args
+from ...tracks import MIX, listen_args
 from ..providers import Adapter
 from ..registry import register_step
-from .scribe import MIC_SPEAKER, made_from_tracks
 
 MODEL_SOURCE = 'speechbrain/spkrec-ecapa-voxceleb'
 SAMPLE_RATE = 16000
@@ -36,24 +36,27 @@ class EmbedderUnavailable(RuntimeError):
 
 
 def extract_wav(media_path, out_path, track=MIX):
-    on_time = [] if track == MIX else ['-af', ON_THE_CLIPS_TIME]
     proc = subprocess.run(
-        ['ffmpeg', '-nostdin', '-y', '-v', 'error', '-i', str(media_path), *sound_args(media_path, track), '-vn',
-         *on_time, '-ac', '1', '-ar', str(SAMPLE_RATE), '-c:a', 'pcm_s16le', str(out_path)],
+        ['ffmpeg', '-nostdin', '-y', '-v', 'error', '-i', str(media_path), *listen_args(media_path, track),
+         '-ac', '1', '-ar', str(SAMPLE_RATE), '-c:a', 'pcm_s16le', str(out_path)],
         capture_output=True, text=True, timeout=600)
     if proc.returncode != 0:
         raise RuntimeError(f'ffmpeg wav extract failed: {proc.stderr[-300:]}')
 
 
-def voice_sources(transcribed, words):
+def voice_sources(transcribed, transcript):
     """{'mic', 'voice' or the Mix: {label: spans to cut its voice from there}} for the effective
-    Transcript's `words`. `transcribed` is the scribe step's output, which knows where a Speaker was
+    `transcript`. `transcribed` is the scribe step's output, which knows where a Speaker was
     heard: a label that isn't in it was added by a Reviewer and is cut from the Mix.
 
     A word that a Reviewer moved between `mic` and a friend isn't heard on its new Speaker's Track, so
-    it is left out. A Speaker left with nothing has no voice."""
+    it is left out. A Speaker left with nothing has no voice.
+
+    All of it from the Mix when a Correction was made on another transcription than the one there is now:
+    their labels don't mean the same Speakers."""
+    words = transcript.get('words', [])
     spans = voice_spans(words)
-    if not made_from_tracks(transcribed):
+    if not (made_from_tracks(transcribed) and made_from_tracks(transcript)):
         return {MIX: spans} if spans else {}
     said = speaker_spans(transcribed['words'])
     heard = {'mic': said.get(MIC_SPEAKER, []),
@@ -128,10 +131,9 @@ class EmbedAdapter(Adapter):
     def run(self, inp):
         from ...corrections.service import effective_transcript
         transcript = effective_transcript(inp.video_id) or {}
-        words = transcript.get('words', [])
-        spans, vectors = voice_spans(words), {}
+        spans, vectors = voice_spans(transcript.get('words', [])), {}
         with tempfile.TemporaryDirectory(prefix='embed-') as tmp:
-            for track, cuts in voice_sources(inp.prerequisites.get('scribe'), words).items():
+            for track, cuts in voice_sources(inp.prerequisites.get('scribe'), transcript).items():
                 wav = Path(tmp) / f'{inp.video_id}-{track}.wav'
                 extract_wav(inp.media_path, wav, track)
                 vectors.update(self.embedder.embed(wav, cuts))

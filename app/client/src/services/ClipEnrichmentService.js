@@ -19,9 +19,10 @@ const service = {
   setSpeakerPerson(videoId, label, personId) {
     return Api().put(`/api/clips/${videoId}/speakers/${encodeURIComponent(label)}`, { person_id: personId })
   },
-  // Save the whole Correction: body {extends: correctionId | null, revision: int | null, words, persons}
+  // Save the whole Correction: body {extends: correctionId | null, revision: int | null, transcription?, words, persons}
   // -> {id, revision, created_at, saved_by, saved_at}. 409 {code: 'correction_reset'} when `extends` is
-  // gone, 409 {code: 'correction_outdated', saved_by, saved_at, ...} when `revision` is not the current one.
+  // gone, 409 {code: 'correction_outdated', saved_by, saved_at, ...} when `revision` is not the current one,
+  // 409 {code: 'transcript_outdated'} when a new one states a `transcription` that is no longer the current one.
   saveCorrection(videoId, body) {
     return Api().put(`/api/clips/${videoId}/correction`, body)
   },
@@ -58,9 +59,10 @@ const service = {
   },
   // Revert to the automatic Transcript: delete the Correction (204, idempotent). The server also clears the reviewed mark.
   // `base` {id, revision}: what the editor shows. 409 {code: 'correction_outdated', ...} when the
-  // Correction has changed since.
+  // Correction has changed since, or there is one and `base` knows of none.
   revertCorrection(videoId, base) {
-    return Api().delete(`/api/clips/${videoId}/correction`, { params: { extends: base.id, revision: base.revision } })
+    // 'null' in words: axios leaves out a null, and without a revision the server deletes whatever is there.
+    return Api().delete(`/api/clips/${videoId}/correction`, { params: { extends: base.id, revision: base.revision ?? 'null' } })
   },
 }
 

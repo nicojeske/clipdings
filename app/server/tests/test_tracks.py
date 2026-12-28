@@ -276,7 +276,10 @@ def track_files_source(app, vid):
     from fireshare import tracks
     from fireshare.models import Video
     with app.app_context():
-        return tracks.track_files_source(Video.query.filter_by(video_id=vid).one())
+        try:
+            return tracks.find_track_files_source(Video.query.filter_by(video_id=vid).one())
+        except tracks.NoTrackFiles:
+            return None
 
 
 def test_track_files_come_from_the_file_that_plays(app, admin_client, tracks_clip):

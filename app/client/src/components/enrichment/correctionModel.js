@@ -1,5 +1,5 @@
 import { currentWords } from './crosstalk'
-import { labelNumber, MIC } from './speakerStyle'
+import { labelNumber, MIC } from './speakerLabel'
 
 export { overlapIndexes } from './crosstalk'
 

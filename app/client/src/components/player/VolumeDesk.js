@@ -9,6 +9,7 @@ import MicIcon from '@mui/icons-material/Mic'
 import GroupsIcon from '@mui/icons-material/Groups'
 import MusicNoteIcon from '@mui/icons-material/MusicNote'
 import { deskView } from './trackDesk'
+import { deskPosition, needsRows, roomAbove, rowsWidth } from './deskPlace'
 import { VolumeHighIcon, VolumeLowIcon, VolumeOffIcon } from './VideoSkinIcons'
 import './volumeDesk.css'
 
@@ -30,12 +31,9 @@ const STEPS = {
 }
 const OPEN_MS = 150
 const CLOSE_MS = 350
-const GAP = 10 // px between the button and the desk
-const EDGE = 8 // px that stay free around the desk
-const LOW = 150 // px; with less room the names go, so that the faders keep some length
 
-/** A vertical fader for mouse, finger and keys. `level()` is how loud its sound is right now, 0 to 1. */
-function Fader({ label, percent, usable = true, level, onMove }) {
+/** A fader for mouse, finger and keys, `lying` or upright. `level()` is how loud its sound is right now, 0 to 1. */
+function Fader({ label, percent, usable = true, lying, level, onMove }) {
   const root = React.useRef(null)
   const meter = React.useRef(null)
 
@@ -45,7 +43,7 @@ function Fader({ label, percent, usable = true, level, onMove }) {
     let shown = 0
     const draw = () => {
       shown = Math.max(level(), shown - 0.03)
-      if (meter.current) meter.current.style.transform = `scaleY(${shown})`
+      if (meter.current) meter.current.style.setProperty('--level', shown)
       id = requestAnimationFrame(draw)
     }
     draw()
@@ -54,8 +52,8 @@ function Fader({ label, percent, usable = true, level, onMove }) {
 
   const clamp = (value) => Math.round(Math.max(0, Math.min(100, value)))
   const moveTo = (e) => {
-    const { bottom, height } = root.current.getBoundingClientRect()
-    onMove(clamp(((bottom - e.clientY) / height) * 100))
+    const { left, bottom, width, height } = root.current.getBoundingClientRect()
+    onMove(clamp((lying ? (e.clientX - left) / width : (bottom - e.clientY) / height) * 100))
   }
   return (
     <div
@@ -64,7 +62,7 @@ function Fader({ label, percent, usable = true, level, onMove }) {
       role="slider"
       tabIndex={usable ? 0 : -1}
       aria-label={label}
-      aria-orientation="vertical"
+      aria-orientation={lying ? 'horizontal' : 'vertical'}
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={percent}
@@ -85,10 +83,7 @@ function Fader({ label, percent, usable = true, level, onMove }) {
       style={{ '--value': percent / 100 }}
     >
       <div className="volume-desk__track">
-        <div
-          className={`volume-desk__fill${level ? ' volume-desk__fill--metered' : ''}`}
-          style={{ height: `${percent}%` }}
-        />
+        <div className={`volume-desk__fill${level ? ' volume-desk__fill--metered' : ''}`} />
         {level && <div ref={meter} className="volume-desk__meter" />}
       </div>
       <div className="volume-desk__thumb" />
@@ -96,10 +91,20 @@ function Fader({ label, percent, usable = true, level, onMove }) {
   )
 }
 
-function Column({ name, label, Icon, colour, muted, usable = true, title, className = '', onMute, ...fader }) {
+/** One fader with its mute button and name. A `silent` Track says so: in a row in the fader's place, upright,
+    where there is no room for both, in the name's. */
+function Column({ name, label, Icon, colour, muted, usable = true, silent, className = '', onMute, ...fader }) {
   return (
-    <div className={`volume-desk__column ${className}`} title={title} style={colour && { '--colour': colour }}>
-      <Fader label={`${label} volume`} usable={usable} {...fader} />
+    <div
+      className={`volume-desk__column ${silent ? 'volume-desk__column--silent' : ''} ${className}`}
+      title={silent ? `${label}: no sound in this clip` : undefined}
+      style={colour && { '--colour': colour }}
+    >
+      {silent && fader.lying ? (
+        <span className="volume-desk__silent">silent</span>
+      ) : (
+        <Fader label={`${label} volume`} usable={usable} {...fader} />
+      )}
       <button
         type="button"
         className="volume-desk__mute"
@@ -110,13 +115,14 @@ function Column({ name, label, Icon, colour, muted, usable = true, title, classN
       >
         <Icon className="media-icon" style={{ fontSize: 18 }} />
       </button>
-      <span className="volume-desk__name">{name}</span>
+      <span className="volume-desk__name">{silent && !fader.lying ? 'silent' : name}</span>
     </div>
   )
 }
 
 function Desk({ sound, desk, place }) {
   const root = React.useRef(null)
+  const [lying, setLying] = React.useState(false)
   const volume = usePlayer((s) => s.volume)
   const muted = usePlayer((s) => s.muted)
   const setVolume = usePlayer((s) => s.setVolume)
@@ -136,7 +142,7 @@ function Desk({ sound, desk, place }) {
   React.useLayoutEffect(() => {
     const el = root.current
     el.showPopover?.()
-    const update = () => place(el)
+    const update = () => setLying(place(el))
     update()
     window.addEventListener('resize', update)
     window.addEventListener('scroll', update, { capture: true, passive: true })
@@ -164,6 +170,7 @@ function Desk({ sound, desk, place }) {
           Icon={silent ? VolumeOffIcon : VolumeHighIcon}
           muted={silent}
           percent={silent ? 0 : Math.round(volume * 100)}
+          lying={lying}
           level={metered ? levels.all : null}
           onMove={(percent) => setVolume(percent / 100)}
           onMute={toggleMuted}
@@ -171,14 +178,14 @@ function Desk({ sound, desk, place }) {
         {faders.map(({ track, name, percent, muted: off, silent: noSound, usable }) => (
           <Column
             key={track}
-            className={noSound ? 'volume-desk__column--silent' : ''}
-            name={noSound ? 'silent' : name}
+            silent={noSound}
+            name={name}
             label={name}
-            title={noSound ? `${name}: no sound in this clip` : undefined}
             {...LOOK[track]}
             muted={off}
             usable={usable}
             percent={percent}
+            lying={lying}
             level={metered && !noSound ? levels[track] : null}
             onMove={(value) => sound.moveFader(track, value)}
             onMute={() => sound.toggleMute(track)}
@@ -227,18 +234,23 @@ export default function VolumeDesk({ sound }) {
     }
   }, [open])
 
-  /** Above the button, inside the player's sides, no higher than the window. */
+  /** Puts the desk where deskPlace.js wants it. Whether its faders lie there. */
   const place = React.useCallback((el) => {
     const button = root.current.getBoundingClientRect()
     const player = root.current.closest('.media-default-skin').getBoundingClientRect()
-    const left = Math.max(player.left, 0) + EDGE
-    const right = Math.min(player.right, window.innerWidth) - EDGE - el.offsetWidth
-    const middle = button.left + button.width / 2 - el.offsetWidth / 2
-    const room = button.top - GAP - EDGE
-    el.style.setProperty('--room', `${room}px`)
-    el.toggleAttribute('data-low', room < LOW)
-    el.style.left = `${Math.max(left, Math.min(right, middle))}px`
-    el.style.bottom = `${window.innerHeight - button.top + GAP}px`
+    const rows = needsRows(button)
+    el.toggleAttribute('data-rows', rows)
+    el.style.setProperty('--room', `${roomAbove(button)}px`)
+    el.style.setProperty('--rows-width', `${rowsWidth({ button, player })}px`)
+    const { left, bottom } = deskPosition({
+      button,
+      player,
+      view: { width: window.innerWidth, height: window.innerHeight },
+      desk: { width: el.offsetWidth, height: el.offsetHeight },
+    })
+    el.style.left = `${left}px`
+    el.style.bottom = `${bottom}px`
+    return rows
   }, [])
 
   return (
