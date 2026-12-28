@@ -19,7 +19,7 @@ import pytest
 
 # fireshare-lib's tests load this file by its path, without this directory on theirs.
 sys.path.append(str(Path(__file__).resolve().parent))
-from track_clips import wait_for_silent_marks, write_tracks_clip  # noqa: E402
+from track_clips import heard, streams_of, wait_for_silent_marks, write_tracks_clip  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 MIGRATIONS = REPO_ROOT / "migrations"
@@ -160,9 +160,10 @@ def no_measuring_left():
     tracks._failed.clear()
 
 
-def mai_reply(reply):
+def mai_reply(reply, diarize=True):
     """`reply` ({"words": [{text, start, end, speaker_id, type}]}) as MAI-Transcribe answers it."""
-    words = [{"word": w["text"], "start": w["start"], "end": w["end"], "speaker": int(w["speaker_id"].split("_")[1])}
+    words = [{"word": w["text"], "start": w["start"], "end": w["end"],
+              **({"speaker": int(w["speaker_id"].split("_")[1])} if diarize else {})}
              for w in reply["words"] if w.get("type", "word") == "word"]
     return {"text": " ".join(w["word"] for w in words), "language": reply.get("language_code"), "words": words}
 
@@ -178,25 +179,36 @@ def scribe_reply(reply, confidence=1.0):
 class FakeScribeClient:
     """Stands in for OpenRouter's speech-to-text: records the requests. `reply` is what was
     said; both models hear it, unless `scribe` (a whole Scribe reply) or `scribe_error` say
-    otherwise. `calls` are the MAI requests, `scribe_calls` the Scribe ones."""
+    otherwise. `calls` are the MAI requests, `scribe_calls` the Scribe ones.
+
+    `on("mic")` and `on("voice")` say the same for one Track of a Clip: once either was asked
+    for, the client listens to the audio, answers with what was said on the Track whose tone it
+    hears, and notes in its own `calls` what it `heard` and the `audio` it got."""
 
     def __init__(self):
-        self.calls, self.scribe_calls = [], []
+        self.calls, self.scribe_calls, self.tracks = [], [], {}
         self.error = self.scribe = self.scribe_error = None
         self.reply = {"language_code": "deu", "words": [
             {"text": "hallo", "type": "word", "start": 0.1, "end": 0.4, "speaker_id": "speaker_0"}]}
 
-    def transcribe(self, model, audio_path, keyterms):
+    def on(self, track):
+        return self.tracks.setdefault(track, FakeScribeClient())
+
+    def transcribe(self, model, audio_path, keyterms, diarize=True):
         from fireshare.enrichment.steps import scribe
-        mai = model == scribe.MAI
-        (self.calls if mai else self.scribe_calls).append({
-            "keyterms": list(keyterms), "audio_exists": Path(audio_path).exists(),
-            "audio_suffix": Path(audio_path).suffix})
-        if error := self.error if mai else self.scribe_error:
+        mai, said = model == scribe.MAI, self
+        call = {"keyterms": list(keyterms), "audio_exists": Path(audio_path).exists(),
+                "audio_suffix": Path(audio_path).suffix, "diarize": diarize}
+        if self.tracks:
+            [stream], [call["heard"]] = streams_of(audio_path), heard(audio_path)
+            call["audio"] = (stream["codec_name"], int(stream["sample_rate"]), stream["channels"])
+            said = self.tracks.get(call["heard"], self)
+        (self.calls if mai else self.scribe_calls).append(call)
+        if error := said.error if mai else said.scribe_error:
             raise RuntimeError(error)
-        if "words" not in self.reply:
-            return self.reply
-        return mai_reply(self.reply) if mai else self.scribe or scribe_reply(self.reply)
+        if "words" not in said.reply:
+            return said.reply
+        return mai_reply(said.reply, diarize) if mai else said.scribe or scribe_reply(said.reply)
 
 
 @pytest.fixture(autouse=True)
