@@ -414,6 +414,7 @@ const PlayerWithSources = ({
   onTimeUpdate,
   onReady,
   startTime,
+  clipTracks,
   className,
   style,
 }) => {
@@ -464,6 +465,7 @@ const PlayerWithSources = ({
         style={containerStyle}
         sources={sources}
         currentSourceIndex={currentSourceIndex}
+        clipTracks={clipTracks}
         onQualitySelect={(index) => {
           // A pick from the menu is the viewer's word on HDR versus SDR for this device.
           rememberSourceChoice(sources?.[index])
@@ -494,7 +496,8 @@ const PlayerWithSources = ({
  *
  * Mounts once the starting source is settled, so a source this device cannot
  * play smoothly is never loaded just to be switched away from. `hardwareFallback`
- * is ui_config's hardware_decode_fallback (see usePlayableSources).
+ * is ui_config's hardware_decode_fallback (see usePlayableSources). `clipTracks`
+ * ({videoId, tracks, files}, see useTrackSound) gives a Clip with Tracks a volume for each.
  */
 const VideoJSPlayer = ({ sources, hardwareFallback = true, ...props }) => {
   const playable = usePlayableSources(sources, { preferHardware: hardwareFallback })

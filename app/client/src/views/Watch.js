@@ -292,6 +292,8 @@ const Watch = ({ authenticated, isAdmin }) => {
                 sources={sources}
                 hardwareFallback={uiConfig?.hardware_decode_fallback !== false}
                 poster={getPosterUrl()}
+                // Without it an iPhone opens its own fullscreen player at once, which has none of the controls.
+                playsinline={true}
                 autoplay={true}
                 controls={true}
                 onTimeUpdate={handleTimeUpdate}
@@ -299,6 +301,7 @@ const Watch = ({ authenticated, isAdmin }) => {
                   videoPlayerRef.current = player
                 }}
                 startTime={time ? parseFloat(time) : getResumeTime(id, details?.info?.duration)}
+                clipTracks={{ videoId: id, tracks: details.tracks, files: details.track_files }}
                 style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%' }}
                 fluid={false}
                 fill={true}
