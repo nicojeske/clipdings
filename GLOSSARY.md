@@ -27,8 +27,16 @@ A member of the friend group, known in the library by their person tag. A person
 _Avoid_: User (an account, not a human), player, member
 
 **Recorder**:
-The person whose screen and point of view a clip shows: the Uploader when the Uploader is a person's own account, unknown otherwise. Two clips of the same moment from different Recorders are duplicate POVs.
+The person whose screen and point of view a clip shows: on a clip with Tracks whoever the Mic's Speaker is, otherwise the Uploader when the Uploader is a person's own account, and unknown when neither says. Two clips of the same moment from different Recorders are duplicate POVs.
 _Avoid_: Uploader (a different thing), POV owner
+
+**Track**:
+One sound of a clip kept apart from the others, as Nightcap records it: the Game, the Mic (the Recorder's own microphone), the Voice (the friends in the voice chat) or Other (music, browser, notifications). Most clips have none, only their Mix.
+_Avoid_: Channel, stream, audio track (a file can hold one that is no Track)
+
+**Mix**:
+The sound of a clip as one, which is what plays by default: all of its Tracks together, each as it was recorded, or the only sound a clip has.
+_Avoid_: Master, main track
 
 **Gaming night**:
 One evening of the group playing together, counted from midday to 6 am the next morning by when its clips were recorded (or uploaded, when that's all that is known). Worked out when needed, never kept as a thing of its own.
@@ -74,7 +82,7 @@ Deriving clip context from a clip's audio and frames.
 _Avoid_: Analysis, processing, tagging
 
 **Transcript**:
-The time-coded speech in a clip, split into turns by speaker.
+The time-coded speech in a clip, split into turns by speaker. On a clip with Tracks it holds only what is heard on the Mic and the Voice, and nothing said in the Game or on Other.
 _Avoid_: Subtitles, captions (captions are what a compilation shows on screen)
 
 **Unsure word**:
@@ -90,7 +98,7 @@ Two Speakers talking at once: words of different Speakers that overlap in time. 
 _Avoid_: Overlap (too generic), interruption
 
 **Speaker**:
-A distinct voice in one clip's transcript, named as a person once a human confirms who it is, and anonymous otherwise. The same person in two clips is two Speakers.
+A distinct voice in one clip's transcript, named as a person once a human confirms who it is, and anonymous otherwise. Everything on the Mic is one Speaker, named from the start as the person the upload says was recording. The same person in two clips is two Speakers.
 _Avoid_: Player, participant
 
 **Correction**:
@@ -110,7 +118,7 @@ An account has the clip open for review, as its client last reported within two 
 _Avoid_: Lock, claim, presence
 
 **Voice Profile**:
-How a person's voice sounds, learned only from the Speakers of reviewed clips that a human named as that person. It suggests names for new Speakers and never names anyone on its own. It also answers SteamReplay's lookups (`POST /api/voices/identify`: who speaks in each excerpt of an audio file), and learns nothing from them.
+How a person's voice sounds, learned only from the Speakers of reviewed clips that are named as that person. It suggests names for new Speakers and never names anyone on its own. It also answers SteamReplay's lookups (`POST /api/voices/identify`: who speaks in each excerpt of an audio file), and learns nothing from them.
 _Avoid_: Voiceprint, speaker model
 
 ### Compilation
