@@ -28,7 +28,7 @@ def speaker_spans(words):
     return {label: merge_spans(spans) for label, spans in by.items()}
 
 
-def _subtract(spans, cut):
+def subtract(spans, cut):
     """Merged `spans` minus merged `cut`, both sorted and non-overlapping."""
     out = []
     for start, end in spans:
@@ -55,7 +55,7 @@ def voice_spans(words):
     out = {}
     for label, own in spans.items():
         others = merge_spans([s for other, sp in spans.items() if other != label for s in sp])
-        if (clean := _subtract(own, others)):
+        if (clean := subtract(own, others)):
             out[label] = clean
     return out
 
