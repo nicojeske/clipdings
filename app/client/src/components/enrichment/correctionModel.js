@@ -519,15 +519,18 @@ export const suggestionsOf = (transcript) => {
   return out
 }
 
-// The suggestion to show for Speaker `label`: only while it has no Person.
-export const suggestionFor = (doc, suggestions, label) =>
-  doc.persons[label] == null && speakerLabels(doc).includes(label) ? suggestions[label] || null : null
+// The suggestion to show for Speaker `label`: only while it has no Person, and never whoever is on the Mic
+// (the suggestions are from before the Mic was named here).
+export const suggestionFor = (doc, suggestions, label) => {
+  const s = (doc.persons[label] == null && speakerLabels(doc).includes(label) && suggestions[label]) || null
+  return s && s.personId === doc.persons[MIC] ? null : s
+}
 
 // Accept every suggestion still showing, as one edit.
 export const acceptAll = (doc, suggestions) => {
   let persons = doc.persons
   for (const label of speakerLabels(doc)) {
-    const s = suggestionFor(doc, suggestions, label)
+    const s = suggestionFor({ ...doc, persons }, suggestions, label)
     if (s) persons = named(doc, persons, label, s.personId)
   }
   return persons === doc.persons ? doc : { ...doc, persons }

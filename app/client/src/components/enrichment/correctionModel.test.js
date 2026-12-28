@@ -462,6 +462,23 @@ describe("the Mic's Speaker", () => {
   })
 })
 
+describe("suggestions next to the Mic's Speaker", () => {
+  const word = (speaker, start) => ({ text: 'a', start, end: start + 0.5, speaker })
+  const unnamed = fromTranscript({ words: [word('mic', 0), word('speaker_1', 1), word('speaker_2', 2)] })
+  const ana = { personId: 3, name: 'Ana', score: 0.9 }
+  const ben = { personId: 4, name: 'Ben', score: 0.8 }
+  const loaded = { mic: ana, speaker_1: ana, speaker_2: ben }
+  it("never offers the Mic's Person for anybody else once the Mic is named", () => {
+    const d = setPerson(unnamed, 'mic', 3)
+    expect(suggestionFor(unnamed, loaded, 'speaker_1')).toEqual(ana)
+    expect(suggestionFor(d, loaded, 'speaker_1')).toBe(null)
+    expect(suggestionFor(d, loaded, 'speaker_2')).toEqual(ben)
+  })
+  it("does not give it to a friend when all are accepted", () => {
+    expect(acceptAll(unnamed, loaded).persons).toEqual({ mic: 3, speaker_2: 4 })
+  })
+})
+
 describe('mergeSpeakers', () => {
   const named = setPerson(doc, 'speaker_1', 4)
   it("moves every word of one Speaker to the other, which keeps the Person picked", () => {
