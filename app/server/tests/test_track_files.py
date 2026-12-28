@@ -27,16 +27,15 @@ def sound(tmp_path):
     return _sound
 
 
-@pytest.fixture
-def slow_maker(tmp_path, monkeypatch):
-    """Making a Track file waits: `wait_for(n)` until n are being made, `go()` lets them (and all
-    later ones) finish. An `ffmpeg` in front of the real one, which holds back only .m4a outputs."""
+def held_back(tmp_path, monkeypatch, outputs):
+    """Making files like `outputs` waits: `wait_for(n)` until n are being made, `go()` lets them (and all
+    later ones) finish. An `ffmpeg` in front of the real one, which holds back only those."""
     folder = tmp_path / "slow"
     folder.mkdir()
     script = folder / "ffmpeg"
     script.write_text(f"""#!/bin/sh
 for last; do :; done
-case "$last" in *.m4a)
+case "$last" in {outputs})
   touch "{folder}/started.$$"
   while [ ! -e "{folder}/go" ]; do sleep 0.02; done;;
 esac
@@ -49,13 +48,27 @@ exec {shutil.which("ffmpeg")} "$@"
         def wait_for(self, count):
             deadline = time.monotonic() + 20
             while len(list(folder.glob("started.*"))) < count:
-                assert time.monotonic() < deadline, "no Track file is being made"
+                assert time.monotonic() < deadline, "nothing is being made"
                 time.sleep(0.02)
 
         def go(self):
             (folder / "go").touch()
 
-    maker = Maker()
+    return Maker()
+
+
+@pytest.fixture
+def slow_maker(tmp_path, monkeypatch):
+    """Making a Track file waits, see `held_back`."""
+    maker = held_back(tmp_path, monkeypatch, "*.m4a")
+    yield maker
+    maker.go()
+
+
+@pytest.fixture
+def slow_crop(tmp_path, monkeypatch):
+    """Cutting a trim waits, see `held_back`."""
+    maker = held_back(tmp_path, monkeypatch, "*-cropped.tmp.mp4")
     yield maker
     maker.go()
 
@@ -178,6 +191,27 @@ def test_a_trim_just_saved_never_gets_a_track_file_of_the_old_crop(app, admin_cl
     monkeypatch.setattr(video_routes, "_reset_derived_videos", ask_first)
     trim(admin_client, vid, 2.0, 3.0)
     assert [a.status_code for a in answers] == [404]
+
+
+@pytest.mark.parametrize("trims", [[(1.0, 5.0)], [(1.0, 5.0), (1.0, 3.0)]], ids=["one trim", "a second trim"])
+def test_a_tone_map_change_while_a_trim_is_cut_leaves_a_clip_with_track_files_of_the_last_trim(
+        app, admin_client, tracks_clip, slow_crop, tmp_path, trims):
+    vid = tracks_clip(duration=6.0)
+    set_info(app, vid, is_hdr=True)
+    before = set(threading.enumerate())
+    for start, end in trims:
+        assert admin_client.put(f"/api/video/details/{vid}", json={"start_time": start, "end_time": end}).status_code == 201
+        slow_crop.wait_for(1)
+    assert admin_client.put(f"/api/video/details/{vid}", json={"tonemap": "hable"}).status_code == 201
+    slow_crop.go()
+    for thread in set(threading.enumerate()) - before:
+        thread.join(60)
+    resp = admin_client.get(player_url(vid))
+    assert resp.status_code == 200, resp.get_data(as_text=True)
+    start, end = trims[-1]
+    assert length(app, resp, tmp_path) == pytest.approx(end - start, abs=0.1)
+    from fireshare import util
+    assert util.get_video_duration(crop_of(app, vid)) == pytest.approx(end - start, abs=0.3)
 
 
 def test_a_trim_that_is_not_cut_yet_gets_no_track_file(app, admin_client, tracks_clip):

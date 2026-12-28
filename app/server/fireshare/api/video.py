@@ -194,7 +194,10 @@ def _rebuild_derived_async(video, paths, heights, start_time=None, end_time=None
                 return
             # Cleared again now that the lock is held: a transcode that was part-way
             # through this video when the save came in has since written its output.
-            _reset_derived_videos(video_id, vi, derived_dir, keep_crop=keep_crop)
+            # Without has_crop the crop there is may be one of an earlier trim, still being
+            # cut when the tone map changed: it is cut again.
+            keep = keep_crop and vi.has_crop and cropped_path.exists()
+            _reset_derived_videos(video_id, vi, derived_dir, keep_crop=keep)
             duration = vi.duration or 0
             title = vi.title
             assume_pq = util.stream_needs_pq_assumed(vi.vcodec) if vi.is_hdr else False
@@ -207,8 +210,8 @@ def _rebuild_derived_async(video, paths, heights, start_time=None, end_time=None
         source_path, source_duration = original_path, duration
         if start_time is not None or end_time is not None:
             # A tone map change keeps the crop it already has; only a crop change
-            # (or a missing file) cuts a new one.
-            if not (keep_crop and cropped_path.exists()):
+            # (or a missing or unfinished one) cuts a new one.
+            if not keep:
                 if not util.create_video_crop(original_path, cropped_path, start_time, end_time):
                     logger.error(f"Crop failed for video {video_id}")
                     return
