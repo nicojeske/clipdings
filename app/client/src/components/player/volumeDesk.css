@@ -1,0 +1,190 @@
+/* The volume popover of a Clip with Tracks (VolumeDesk.js). It is in the browser's top layer, so
+   neither the player's edge nor fullscreen hides it; VolumeDesk.js places it and sets --room. */
+.volume-desk-button {
+  position: relative;
+}
+.volume-desk-button__dot {
+  position: absolute;
+  top: 5px;
+  right: 4px;
+  width: 7px;
+  height: 7px;
+  border-radius: 7px;
+  background: #ffd54f;
+}
+
+/* The control bar stays while its desk is open: a finger resting on nothing would lose both. */
+.media-default-skin--video .media-controls:has(.volume-desk) {
+  opacity: 1;
+  scale: 1;
+  filter: none;
+  pointer-events: auto;
+}
+
+.media-default-skin .volume-desk {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  border: 0;
+  border-radius: 16px;
+  padding: 14px 10px 6px;
+  height: min(216px, var(--room));
+  color: #fff;
+  background-color: #0000008c; /* the glass of the control bar alone can't be read on a bright picture */
+  overflow: visible;
+  display: flex;
+  flex-direction: column;
+  user-select: none;
+  -webkit-user-select: none;
+}
+/* The way from the button to the desk must not leave both. */
+.volume-desk::before {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  height: 14px;
+}
+
+.volume-desk__columns {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.volume-desk__column {
+  width: 48px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.volume-desk__column--main {
+  box-sizing: content-box;
+  padding-right: 6px;
+  margin-right: 6px;
+  border-right: 1px solid #ffffff26;
+}
+.volume-desk__column--silent {
+  opacity: 0.4;
+}
+.volume-desk__name {
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+  opacity: 0.85;
+}
+.volume-desk__mute {
+  display: flex;
+  padding: 6px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+.volume-desk__mute:focus-visible,
+.volume-desk__fader:focus-visible {
+  outline: 2px solid oklch(62.3% 0.214 259.815);
+}
+.volume-desk__mute:disabled {
+  cursor: default;
+}
+.volume-desk__mute[aria-pressed='true'] svg,
+.volume-desk__column:not(.volume-desk__column--silent) .volume-desk__mute:disabled svg {
+  opacity: 0.35;
+}
+
+.volume-desk[data-low] {
+  padding-top: 10px;
+  padding-bottom: 2px;
+}
+.volume-desk[data-low] .volume-desk__column {
+  gap: 2px;
+}
+.volume-desk[data-low] .volume-desk__name {
+  display: none;
+}
+.volume-desk[data-low] .volume-desk__text {
+  height: 16px;
+  padding-top: 0;
+}
+
+/* Always there, so that the first touch, which brings a text, doesn't move the fader under the finger. */
+.volume-desk__text {
+  height: 22px;
+  padding-top: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+}
+.volume-desk__spinner {
+  width: 12px;
+  height: 12px;
+  border: 2px solid #ffffff44;
+  border-top-color: #fff;
+  border-radius: 12px;
+  animation: volume-desk-spin 0.8s linear infinite;
+}
+@keyframes volume-desk-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.volume-desk__fader {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  width: 36px;
+  border-radius: 8px;
+  outline: none;
+  cursor: pointer;
+  touch-action: none;
+}
+.volume-desk__fader[aria-disabled='true'] {
+  cursor: default;
+}
+.volume-desk__column:not(.volume-desk__column--silent) .volume-desk__fader[aria-disabled='true'] {
+  opacity: 0.35;
+}
+.volume-desk__track {
+  position: absolute;
+  inset: 0 auto;
+  left: 50%;
+  margin-left: -3px;
+  width: 6px;
+  border-radius: 9px;
+  overflow: hidden;
+  background: #ffffff2e;
+}
+.volume-desk__fill,
+.volume-desk__meter {
+  position: absolute;
+  inset: auto 0 0;
+  background: var(--colour, #fff);
+}
+/* With a meter in front, the volume itself steps back. */
+.volume-desk__fill--metered {
+  opacity: 0.45;
+}
+.volume-desk__meter {
+  height: 100%;
+  transform-origin: bottom;
+  transform: scaleY(0);
+}
+.volume-desk__thumb {
+  position: absolute;
+  left: 50%;
+  bottom: calc((100% - 14px) * var(--value));
+  margin-left: -7px;
+  width: 14px;
+  height: 14px;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 1px 3px #0008;
+}
