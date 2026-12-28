@@ -19,14 +19,13 @@ import TranscriptEditor from './TranscriptEditor'
 // `playerRef`, `playhead` and `trim` wire the card to the player (see clipSeek.js).
 const ClipContextCard = ({ videoId, playerRef, playhead, trim }) => {
   const [ctx, setCtx] = React.useState(null)
-  const [open, setOpen] = React.useState(false)
+  const [open, setOpen] = React.useState(true) // PROTOTYPE: starts open
   const [tab, setTab] = React.useState('transcript')
   const [marked, setMarked] = React.useState(null)
   const [version, setVersion] = React.useState(0)
 
   React.useEffect(() => {
     setCtx(null)
-    setOpen(false)
     setMarked(null)
     setTab('transcript')
   }, [videoId])

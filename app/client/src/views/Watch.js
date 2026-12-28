@@ -17,6 +17,7 @@ import ClipEnrichment from '../components/enrichment/ClipEnrichment'
 import ClipContextCard from '../components/enrichment/ClipContextCard'
 import ClipLore from '../components/lore/ClipLore'
 import { createPlayhead, trimFromInfo } from '../components/enrichment/clipSeek'
+import { PrototypeBar } from '../components/prototype-crosstalk/PrototypeBar' // PROTOTYPE (#100)
 
 const URL = getUrl()
 const PURL = getPublicWatchUrl()
@@ -243,6 +244,7 @@ const Watch = ({ authenticated, isAdmin }) => {
 
   return (
     <>
+      <PrototypeBar />
       <SnackbarAlert severity={alert.type} open={alert.open} setOpen={(open) => setAlert({ ...alert, open })}>
         {alert.message}
       </SnackbarAlert>

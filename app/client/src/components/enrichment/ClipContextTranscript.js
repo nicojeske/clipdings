@@ -2,15 +2,30 @@ import React from 'react'
 import { Box, Button, Typography } from '@mui/material'
 import SpeakerControl from './SpeakerControl'
 import { useClipPlayer, usePlayheadSource } from './clipSeek'
+import { overlapIndexes } from './correctionModel'
+import { speakerColour } from './speakerStyle'
+import { speakingNow, useVariant } from '../prototype-crosstalk/variant' // PROTOTYPE (#100)
 import { buildOffsets, currentPosition, estimateHeight, groupTurns, speakerName, visibleRange } from './clipTranscript'
 
 const VIEWPORT_PX = 360
 const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '])
 const HIGHLIGHT_GRACE_S = 1 // stop highlighting a word this long after it ended (silence)
 
-const Turn = React.memo(function Turn({ index, turn, name, speaker, current, canSeek, seek, speakerOpen, onToggleSpeaker, control }) {
+const Turn = React.memo(function Turn({ index, turn, name, speaker, current, canSeek, seek, speakerOpen, onToggleSpeaker, control, variant, over }) {
+  const mine = turn.speaker === 'mic' || turn.speaker === 'speaker_0'
+  const look = {
+    A: { pb: 1.25 },
+    B: { pb: 1.25 },
+    C: { pb: 0.75, width: '62%', ml: mine ? 0 : 'auto' },
+  }[variant]
+  const inner = {
+    A: {},
+    B: { borderLeft: `3px solid ${speakerColour(turn.speaker)}`, pl: 1, ml: over ? 3 : 0 },
+    C: { bgcolor: `${speakerColour(turn.speaker)}1F`, borderRadius: 2, px: 1.25, py: 0.5, outline: current >= 0 ? `1px solid ${speakerColour(turn.speaker)}` : 'none' },
+  }[variant]
   return (
-    <Box data-index={index} data-testid="transcript-turn" sx={{ pb: 1.25 }}>
+    <Box data-index={index} data-testid="transcript-turn" sx={look}>
+    <Box sx={inner}>
       <Typography
         component="button"
         type="button"
@@ -27,6 +42,7 @@ const Turn = React.memo(function Turn({ index, turn, name, speaker, current, can
         }}
       >
         {name}
+        {variant === 'B' && over && <span style={{ fontWeight: 400, color: '#FFFFFF80', marginLeft: 4 }}>· over {over}</span>}
       </Typography>
       {speakerOpen && <Box sx={{ my: 0.5 }}>{control}</Box>}
       <Typography component="div" sx={{ fontSize: 14, lineHeight: '22px', color: '#fff' }}>
@@ -54,6 +70,7 @@ const Turn = React.memo(function Turn({ index, turn, name, speaker, current, can
         })}
       </Typography>
     </Box>
+    </Box>
   )
 })
 
@@ -64,6 +81,9 @@ const ClipContextTranscript = ({ ctx, editing }) => {
   const { seek, canSeek } = useClipPlayer()
   const t = usePlayheadSource()
   const turns = React.useMemo(() => groupTurns(ctx.transcript), [ctx.transcript])
+  const variant = useVariant()
+  const overIdx = React.useMemo(() => overlapIndexes(turns), [turns])
+  React.useLayoutEffect(() => { measured.current.clear(); bump((n) => n + 1) }, [variant])
   const anyUnsure = React.useMemo(() => turns.some((turn) => turn.words.some((w) => w.unsure)), [turns])
   const speakerByLabel = React.useMemo(() => new Map(editing.speakers.map((s) => [s.label, s])), [editing.speakers])
 
@@ -96,7 +116,8 @@ const ClipContextTranscript = ({ ctx, editing }) => {
   })
 
   const pos = React.useMemo(() => currentPosition(turns, t), [turns, t])
-  const curTurn = pos ? pos.turn : -1
+  const speaking = variant === 'A' ? null : speakingNow(turns, t, HIGHLIGHT_GRACE_S)
+  const curTurn = speaking && speaking.size ? Math.min(...speaking.keys()) : pos ? pos.turn : -1
   const curWord = pos && t <= turns[pos.turn].words[pos.word].end + HIGHLIGHT_GRACE_S ? pos.word : -1
 
   // Auto-follow: bring the current turn to the top when it changes.
@@ -149,7 +170,9 @@ const ClipContextTranscript = ({ ctx, editing }) => {
               turn={turn}
               speaker={s}
               name={speakerName(s, turn.speaker)}
-              current={i === curTurn ? curWord : -1}
+              current={speaking ? speaking.get(i) ?? -1 : i === curTurn ? curWord : -1}
+              variant={variant}
+              over={overIdx[i] >= 0 ? speakerName(speakerByLabel.get(turns[overIdx[i]].speaker), turns[overIdx[i]].speaker) : null}
               canSeek={canSeek}
               seek={seek}
               speakerOpen={openLabel === turn.speaker}

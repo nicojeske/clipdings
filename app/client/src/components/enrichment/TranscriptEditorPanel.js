@@ -5,6 +5,7 @@ import ArrowDropDownIcon from '@mui/icons-material/ArrowDropDown'
 import { currentWordIds, overlapIndexes, speakerSpan } from './correctionModel'
 import { speakerColour } from './speakerStyle'
 import WordField from './WordField'
+import { useVariant } from '../prototype-crosstalk/variant' // PROTOTYPE (#100)
 import SpeakerPicker, { commonSpeaker } from './SpeakerPicker'
 
 const fmt = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`
@@ -115,7 +116,8 @@ const AddLineBar = ({ onClick }) => (
 // name (which also selects the turn and seeks), or for part of one: drag across words, or
 // Shift+click a word to select from the word last clicked to edit (just that word if none). Those
 // select the words (onSelectIds(ids)) and seek to the first.
-const TranscriptEditorPanel = ({ words, turns, labels, nameOf, selected, onSelectTurn, onSelectIds, onSeek, onEdit, onMove, onSplit, onInsertLine, onDeleteLine, onPlay, clipStart, clipEnd, playhead, toSource }) => {
+const TranscriptEditorPanel = ({ words, turns, labels, nameOf, selected, onSelectTurn, onSelectIds, onSeek, onEdit, onMove, onSplit, onInsertLine, onDeleteLine, onPlay, clipStart, clipEnd, playhead, toSource, repeated }) => {
+  const variant = useVariant()
   // Every word spoken at the playhead (Crosstalk has several). The store snapshot is a string so an
   // unchanged set does not re-render; the panel follows the earliest.
   const currentKey = React.useSyncExternalStore(playhead.subscribe, () => currentWordIds(words, toSource(playhead.get())).join('\n'))
@@ -285,6 +287,7 @@ const TranscriptEditorPanel = ({ words, turns, labels, nameOf, selected, onSelec
                         cursor: 'text', borderRadius: 3, padding: '0 1px',
                         background: currentIds.has(w.id) ? '#3399FF66' : selected.has(w.id) ? '#3399FF26' : 'transparent',
                         ...(w.unsure && { color: '#FFD54F', textDecoration: 'underline dotted', textUnderlineOffset: 3 }),
+                        ...(repeated && repeated.has(w.id) && { textDecoration: 'line-through #F06292', color: '#FFFFFF73' }),
                         ...(w.touched && { boxShadow: 'inset 0 -2px 0 #FFB74D' }),
                       }}
                     >
@@ -340,6 +343,8 @@ const TranscriptEditorPanel = ({ words, turns, labels, nameOf, selected, onSelec
         current={picking && picking.current}
         onPick={(label) => onMove(picking.ids, label)}
         onNew={() => onSplit(picking.ids)}
+        onDelete={variant === 'A' ? undefined : () => onDeleteLine(picking.ids)}
+        deleteCount={picking ? picking.ids.length : 0}
       />
       {!follow && (
         <Button

@@ -11,13 +11,15 @@ export const commonSpeaker = (words) => {
 // The mouse way to do what 1–9 / N do: a menu of the Speakers (numbered as on the lane) and
 // "New Speaker". `current` (the words' one Speaker, or null) is shown but not offered.
 // onPick(label) moves the words to that Speaker, onNew() splits them into a new one.
-const SpeakerPicker = ({ anchorEl, onClose, labels, nameOf, current, onPick, onNew }) => {
+const SpeakerPicker = ({ anchorEl, onClose, labels, nameOf, current, onPick, onNew, onDelete, deleteCount }) => {
   const choose = (fn) => () => {
     onClose()
     fn()
   }
   return (
-    <Menu anchorEl={anchorEl} open={Boolean(anchorEl)} onClose={onClose} data-testid="speaker-picker">
+    <Menu anchorEl={anchorEl} open={Boolean(anchorEl)} onClose={onClose} data-testid="speaker-picker" onKeyDown={(e) => {
+        if (onDelete && (e.key === 'Delete' || e.key === 'Backspace')) choose(onDelete)()
+      }}>
       {labels.map((l, i) => (
         <MenuItem key={l} dense disabled={l === current} selected={l === current} onClick={choose(() => onPick(l))}>
           <Box component="kbd" sx={{ fontFamily: 'monospace', fontSize: 11, px: 0.5, mr: 1, border: '1px solid #FFFFFF33', borderRadius: 0.5, color: '#FFFFFFB3' }}>
@@ -34,6 +36,14 @@ const SpeakerPicker = ({ anchorEl, onClose, labels, nameOf, current, onPick, onN
         </Box>
         <ListItemText primary="New Speaker" />
       </MenuItem>
+      {onDelete && (
+        <MenuItem dense onClick={choose(onDelete)} data-testid="speaker-picker-delete">
+          <Box component="kbd" sx={{ fontFamily: 'monospace', fontSize: 11, px: 0.5, mr: 1, border: '1px solid #FFFFFF33', borderRadius: 0.5, color: '#FFFFFFB3' }}>
+            Del
+          </Box>
+          <ListItemText primary={`Delete ${deleteCount} word${deleteCount === 1 ? '' : 's'}`} />
+        </MenuItem>
+      )}
     </Menu>
   )
 }

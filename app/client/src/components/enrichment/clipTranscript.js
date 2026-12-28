@@ -88,6 +88,7 @@ export const estimateHeight = (turn, width) => {
 export const speakerName = (speaker, label) => {
   if (speaker && speaker.status === 'confirmed' && speaker.name) return speaker.name
   const l = (speaker && speaker.label) || label
+  if (l === 'mic') return 'Recorder'
   const m = /(\d+)$/.exec(l || '')
   return m ? `Speaker ${Number(m[1]) + 1}` : l || 'Speaker'
 }

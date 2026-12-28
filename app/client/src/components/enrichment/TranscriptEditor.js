@@ -53,6 +53,7 @@ import TranscriptEditorSpeakers from './TranscriptEditorSpeakers'
 import SpeakerPicker, { commonSpeaker } from './SpeakerPicker'
 import { REVIEWING_COLOUR, reviewingText } from '../review/reviewing'
 import { useReviewing } from '../review/useReviewing'
+import { repeatedIds, useVariant } from '../prototype-crosstalk/variant' // PROTOTYPE (#100)
 
 const SAVE_LABEL = { pending: 'Saving…', saving: 'Saving…', saved: 'Saved' }
 
@@ -134,6 +135,8 @@ const EditorBody = ({ videoId, details, others, onClose }) => {
 
   const words = React.useMemo(() => (ed.doc ? ed.doc.words : []), [ed.doc])
   const turns = React.useMemo(() => buildTurns(words), [words])
+  const variant = useVariant()
+  const repeated = React.useMemo(() => (variant === 'C' ? repeatedIds(words) : new Set()), [words, variant])
   const labels = React.useMemo(() => (ed.doc ? speakerLabels(ed.doc) : []), [ed.doc])
   const docPersons = ed.doc ? ed.doc.persons : null
   // A named Speaker shows its Person; any other "Speaker n" (suggestions show only in the list).
@@ -590,6 +593,7 @@ const EditorBody = ({ videoId, details, others, onClose }) => {
                 clipEnd={trim && trim.end != null ? trim.end : duration}
                 playhead={playhead}
                 toSource={toSource}
+                repeated={repeated}
               />
               <TranscriptEditorSpeakers doc={ed.doc} labels={labels} persons={ed.persons} suggestions={ed.suggestions} isAddedInEditor={ed.isAddedInEditor} nameOf={nameOf} apply={apply} onClash={onClash} />
             </Box>
@@ -620,6 +624,11 @@ const EditorBody = ({ videoId, details, others, onClose }) => {
                 onPick={(label) => onMove([...selected], label)}
                 onNew={() => onSplit([...selected])}
               />
+              {repeated.size > 0 && (
+                <Button size="small" onClick={() => onSelectIds([...repeated])} data-testid="editor-select-repeated" sx={{ py: 0, fontSize: 12, whiteSpace: 'nowrap', flex: 'none', color: '#F06292' }}>
+                  Select {repeated.size} words friends said too
+                </Button>
+              )}
               <Box sx={{ flex: 1 }} />
               <Tooltip title="Keys and gestures (?)">
                 <IconButton ref={cheatButtonRef} size="small" onClick={toggleCheatSheet} aria-label="Show the cheat sheet" data-testid="editor-cheat-sheet-button" sx={{ color: '#FFFFFFB3', p: 0.25 }}>
@@ -658,6 +667,7 @@ const EditorBody = ({ videoId, details, others, onClose }) => {
               laughter={laughter}
               waveform={waveform}
               trim={trim}
+              repeated={repeated}
             />
             </Box>
           </Box>

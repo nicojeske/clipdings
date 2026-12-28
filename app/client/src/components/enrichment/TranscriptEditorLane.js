@@ -98,6 +98,7 @@ const TranscriptEditorLane = React.forwardRef((props, ref) => {
     videoRef,
     waveform,
     trim,
+    repeated,
   } = props
   const scrollerRef = React.useRef(null)
   const trackRef = React.useRef(null) // the full-length track inside the scroller
@@ -597,6 +598,7 @@ const TranscriptEditorLane = React.forwardRef((props, ref) => {
                   borderRadius: '2px',
                   boxSizing: 'border-box',
                   bgcolor: w.unsure ? '#FFD54F' : row >= labels.length ? '#B0BEC5' : speakerColour(labels[row]),
+                  ...(repeated && repeated.has(w.id) && { opacity: 0.45, backgroundImage: 'repeating-linear-gradient(45deg, #F0629299 0 3px, transparent 3px 7px)' }),
                   cursor: 'grab',
                   overflow: 'hidden',
                   zIndex: dragging ? 4 : 1,
