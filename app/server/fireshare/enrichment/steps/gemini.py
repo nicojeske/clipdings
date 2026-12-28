@@ -17,6 +17,7 @@ import requests
 
 from ... import db
 from ...models import VideoGameLink, VideoInfo
+from ...tracks import sound_args
 from ...util import get_video_duration
 from ..models import EnrichmentStep
 from ..providers import Adapter
@@ -177,7 +178,8 @@ class GeminiClient:
 def make_proxy(media_path, out_path):
     """Low-res proxy with sound: 1280 wide, 10 fps, mono AAC."""
     proc = subprocess.run(
-        ['ffmpeg', '-nostdin', '-y', '-v', 'error', '-i', str(media_path), '-vf', 'scale=1280:-2,fps=10',
+        ['ffmpeg', '-nostdin', '-y', '-v', 'error', '-i', str(media_path), *sound_args(media_path, video=True),
+         '-vf', 'scale=1280:-2,fps=10',
          '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '30', '-ac', '1', '-c:a', 'aac', '-b:a', '48k',
          '-movflags', '+faststart', str(out_path)],
         capture_output=True, text=True, timeout=1800)

@@ -2,6 +2,7 @@
 import re
 import subprocess
 
+from ...tracks import sound_args
 from ..providers import Adapter
 from ..registry import register_step
 
@@ -62,7 +63,7 @@ class FfmpegEbur128(Adapter):
 
     def run(self, inp):
         proc = subprocess.run(
-            ['ffmpeg', '-nostats', '-hide_banner', '-i', str(inp.media_path), '-vn',
+            ['ffmpeg', '-nostats', '-hide_banner', '-i', str(inp.media_path), *sound_args(inp.media_path), '-vn',
              '-af', 'ebur128', '-f', 'null', '-'],
             capture_output=True, text=True, timeout=600)
         if proc.returncode != 0:
