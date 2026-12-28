@@ -65,9 +65,14 @@
   margin-right: 6px;
   border-right: 1px solid #ffffff26;
 }
-.volume-desk__column--silent {
+.volume-desk__column--silent .volume-desk__fader,
+.volume-desk__column--silent .volume-desk__mute {
   opacity: 0.4;
 }
+.volume-desk__column--silent .volume-desk__name {
+  opacity: 0.65;
+}
+.volume-desk__silent,
 .volume-desk__name {
   font-size: 11px;
   line-height: 1;
@@ -93,21 +98,6 @@
 .volume-desk__mute[aria-pressed='true'] svg,
 .volume-desk__column:not(.volume-desk__column--silent) .volume-desk__mute:disabled svg {
   opacity: 0.35;
-}
-
-.volume-desk[data-low] {
-  padding-top: 10px;
-  padding-bottom: 2px;
-}
-.volume-desk[data-low] .volume-desk__column {
-  gap: 2px;
-}
-.volume-desk[data-low] .volume-desk__name {
-  display: none;
-}
-.volume-desk[data-low] .volume-desk__text {
-  height: 16px;
-  padding-top: 0;
 }
 
 /* Always there, so that the first touch, which brings a text, doesn't move the fader under the finger. */
@@ -168,6 +158,9 @@
   inset: auto 0 0;
   background: var(--colour, #fff);
 }
+.volume-desk__fill {
+  height: calc(100% * var(--value));
+}
 /* With a meter in front, the volume itself steps back. */
 .volume-desk__fill--metered {
   opacity: 0.45;
@@ -175,7 +168,7 @@
 .volume-desk__meter {
   height: 100%;
   transform-origin: bottom;
-  transform: scaleY(0);
+  transform: scaleY(var(--level, 0));
 }
 .volume-desk__thumb {
   position: absolute;
@@ -187,4 +180,78 @@
   border-radius: 14px;
   background: #fff;
   box-shadow: 0 1px 3px #0008;
+}
+
+/* Little room above the button: one row per fader, each lying on its side (deskPlace.js). */
+.media-default-skin .volume-desk[data-rows] {
+  box-sizing: border-box;
+  width: var(--rows-width);
+  height: auto;
+  padding: 6px 14px 2px 8px;
+  background-color: #000000d1; /* it can lie on the rest of the control bar */
+}
+.volume-desk[data-rows]::before {
+  inset: 0 -14px 0 auto;
+  width: 14px;
+  height: auto;
+}
+.volume-desk[data-rows] .volume-desk__columns {
+  flex-direction: column;
+}
+.volume-desk[data-rows] .volume-desk__column {
+  width: auto;
+  height: 27px;
+  flex-direction: row;
+  gap: 4px;
+}
+.volume-desk[data-rows] .volume-desk__column--main {
+  padding: 0 0 3px;
+  margin: 0 0 3px;
+  border-right: 0;
+  border-bottom: 1px solid #ffffff26;
+}
+.volume-desk[data-rows] .volume-desk__mute {
+  order: 1;
+  padding: 4px;
+}
+.volume-desk[data-rows] .volume-desk__name {
+  order: 2;
+  width: 40px;
+}
+.volume-desk[data-rows] .volume-desk__silent {
+  order: 3;
+  opacity: 0.65;
+}
+.volume-desk[data-rows] .volume-desk__fader {
+  order: 3;
+  width: auto;
+  height: 100%;
+}
+.volume-desk[data-rows] .volume-desk__text {
+  height: 16px;
+  padding-top: 0;
+}
+.volume-desk[data-rows] .volume-desk__track {
+  inset: 50% 0 auto;
+  margin: -3px 0 0;
+  width: auto;
+  height: 6px;
+}
+.volume-desk[data-rows] .volume-desk__fill,
+.volume-desk[data-rows] .volume-desk__meter {
+  inset: 0 auto 0 0;
+  height: auto;
+}
+.volume-desk[data-rows] .volume-desk__fill {
+  width: calc(100% * var(--value));
+}
+.volume-desk[data-rows] .volume-desk__meter {
+  width: 100%;
+  transform-origin: left;
+  transform: scaleX(var(--level, 0));
+}
+.volume-desk[data-rows] .volume-desk__thumb {
+  left: calc((100% - 14px) * var(--value));
+  bottom: 50%;
+  margin: 0 0 -7px;
 }
