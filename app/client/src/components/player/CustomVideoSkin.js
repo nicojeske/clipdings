@@ -44,6 +44,12 @@ import {
   VolumeOffIcon,
 } from './VideoSkinIcons'
 
+// PROTOTYPE (#98)
+import { useVariant } from '../prototype-tracks/PrototypeBar'
+import { useTracks } from '../prototype-tracks/trackEngine'
+import { VariantA } from '../prototype-tracks/VariantA'
+import { VariantB } from '../prototype-tracks/VariantB'
+
 const SEEK_TIME = 10
 
 const DISABLE_PIP_BUTTON = true
@@ -223,6 +229,8 @@ function QualitySelector({ sources, currentSourceIndex, onSelect }) {
 
 /* ── The custom skin ────────────────────────────────────────────────── */
 function CustomVideoSkin({ children, className, sources, currentSourceIndex, onQualitySelect, ...rest }) {
+  const variant = useVariant()
+  const hasTracks = useTracks().tracks.length > 0
   return (
     <Container className={`media-default-skin media-default-skin--video${className ? ` ${className}` : ''}`} {...rest}>
       {/* Caller-provided children (e.g. <Video>, <Poster>) */}
@@ -331,6 +339,9 @@ function CustomVideoSkin({ children, className, sources, currentSourceIndex, onQ
           </Tooltip.Root>
 
           {/* Volume (mute button + popover slider) */}
+          {hasTracks && variant === 'A' ? (
+            <VariantA />
+          ) : (
           <Popover.Root openOnHover delay={200} closeDelay={100} side="top">
             <Popover.Trigger
               render={
@@ -354,6 +365,8 @@ function CustomVideoSkin({ children, className, sources, currentSourceIndex, onQ
               </VolumeSlider.Root>
             </Popover.Popup>
           </Popover.Root>
+          )}
+          {hasTracks && variant === 'B' && <VariantB />}
 
           {/* ★ Quality selector ★ */}
           <QualitySelector sources={sources} currentSourceIndex={currentSourceIndex} onSelect={onQualitySelect} />

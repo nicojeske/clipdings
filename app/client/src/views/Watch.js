@@ -18,6 +18,11 @@ import ClipContextCard from '../components/enrichment/ClipContextCard'
 import ClipLore from '../components/lore/ClipLore'
 import { createPlayhead, trimFromInfo } from '../components/enrichment/clipSeek'
 
+// PROTOTYPE (#98)
+import { PrototypeBar, useVariant } from '../components/prototype-tracks/PrototypeBar'
+import { VariantC } from '../components/prototype-tracks/VariantC'
+import { attach, detach } from '../components/prototype-tracks/trackEngine'
+
 const URL = getUrl()
 const PURL = getPublicWatchUrl()
 const SERVED_BY = getServedBy()
@@ -67,6 +72,8 @@ const Watch = ({ authenticated, isAdmin }) => {
   // first visit nothing is cached yet, and the starting quality is taken at mount.
   const [uiConfig, setUiConfig] = React.useState(null)
 
+  const variant = useVariant()
+  React.useEffect(() => detach, [])
   const videoPlayerRef = useRef(null)
   const playhead = React.useMemo(() => createPlayhead(), [])
   const trim = React.useMemo(() => trimFromInfo(details?.info), [details?.info])
@@ -292,11 +299,13 @@ const Watch = ({ authenticated, isAdmin }) => {
                 sources={sources}
                 hardwareFallback={uiConfig?.hardware_decode_fallback !== false}
                 poster={getPosterUrl()}
+                playsinline={true} // PROTOTYPE (#98): without it an iPhone opens its own fullscreen player at once
                 autoplay={true}
                 controls={true}
                 onTimeUpdate={handleTimeUpdate}
                 onReady={(player) => {
                   videoPlayerRef.current = player
+                  attach(player.el(), id)
                 }}
                 startTime={time ? parseFloat(time) : getResumeTime(id, details?.info?.duration)}
                 style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%' }}
@@ -374,6 +383,8 @@ const Watch = ({ authenticated, isAdmin }) => {
             </Box>
           </Box>
         )}
+        {variant === 'C' && <VariantC />}
+        <PrototypeBar />
         <Box
           sx={{
             flexShrink: 0,
