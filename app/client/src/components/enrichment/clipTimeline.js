@@ -3,14 +3,23 @@ import { mmss } from './clipContextFormat'
 import { TRACK_NAMES } from '../player/trackDesk'
 
 // Tooltip / detail line of a strip item. `d` is the keyMoment for 'key' and 'payoff', else the
-// visual event ('event') or audio cue ('cue'), which may say its Track.
+// visual event ('event') or audio cue ('cue'), which may say its Track and the cues it runs `together` with.
 export const itemTitle = (kind, d) => {
   if (kind === 'key') return `Key Moment ${mmss(d.start)} - ${mmss(d.end)}`
   if (kind === 'payoff') return `Payoff ${mmss(d.payoff)}`
   if (kind === 'event') return `${mmss(d.t)} ${d.type ? `${d.type}: ` : ''}${d.desc || ''}`
+  if (d.together) return d.together.map((c) => itemTitle('cue', c)).join(' · ')
   const track = d.track ? ` (${TRACK_NAMES[d.track]})` : ''
   return `${mmss(d.t)} ${d.kind}${track}${d.desc ? `: ${d.desc}` : ''}`
 }
+
+// A lane's cues, where those of two Tracks that sound at the same time know of each other: drawn on one lane,
+// one can cover the other.
+const withTogether = (cues) =>
+  cues.map((c) => {
+    const others = cues.filter((o) => o.track !== c.track && o.t < c.end && c.t < o.end)
+    return others.length ? { ...c, together: [c, ...others].sort((a, b) => a.t - b.t) } : c
+  })
 
 const SOURCE_ORDER = ['ebur128', 'scribe', 'gemini']
 
@@ -41,7 +50,7 @@ export const buildTimeline = (ctx, trim) => {
     const ib = SOURCE_ORDER.indexOf(b)
     return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib)
   })
-  const lanes = sources.map((source) => ({ source, cues: bySource[source] }))
+  const lanes = sources.map((source) => ({ source, cues: withTogether(bySource[source]) }))
 
   const times = [
     ...(trim && trim.end != null ? [trim.end] : []),
