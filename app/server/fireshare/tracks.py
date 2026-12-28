@@ -12,6 +12,8 @@ About a file, for ffmpeg commands:
 About a Clip:
 - `has_tracks(video)`, `clip_tracks(video)` (what Clip Context and the Clip's details list),
   `silent_tracks(video)` (measured now if it isn't yet), `track_files_source(video)`.
+
+The Track files themselves are made and served by `track_files`.
 """
 import json
 import re
@@ -177,13 +179,17 @@ def silent_tracks(video):
     return peaks.silent()
 
 
-def track_files_source(video):
+class NoTrackFiles(Exception):
+    """No Track files can be made of a Clip; the text is the reason, for people."""
+
+
+def find_track_files_source(video):
     """The file to cut the Clip's Track files from: the one that plays as "Source", which is the
-    crop of a trimmed Clip, else the original. None when no Track files can be made: the Clip has
-    no Tracks, its crop holds only the Mix (it was trimmed by an older Fireshare), or a trim is set
+    crop of a trimmed Clip, else the original. NoTrackFiles when there is none: the Clip has no
+    Tracks, its crop holds only the Mix (it was trimmed by an older Fireshare), or a trim is set
     and its crop isn't finished. Never the uncut original of a trimmed Clip."""
     if not has_tracks(video):
-        return None
+        raise NoTrackFiles('This Clip has no Tracks.')
     info, path = video.info, _original(video)
     crop = (Path(current_app.config['PROCESSED_DIRECTORY']) / 'derived' / video.video_id
             / f'{video.video_id}-cropped.mp4')
@@ -191,9 +197,23 @@ def track_files_source(video):
     # nobody wants any more can be left behind without it.
     if crop.exists() or (info and (info.has_crop or info.start_time is not None or info.end_time is not None)):
         if not (info and info.has_crop):
-            return None
+            raise NoTrackFiles('The trimmed file of this Clip is not ready.')
         path = crop
-    return path if file_has_tracks(path) else None
+    try:
+        if _read(path):
+            return path
+    except RuntimeError as e:
+        raise NoTrackFiles('The file of this Clip is missing or cannot be read.') from e
+    raise NoTrackFiles('The trimmed file of this Clip holds only the Mix, because it was made before Fireshare '
+                       'kept Tracks. Trim the Clip again to get its Tracks; its uncut source still has them.')
+
+
+def track_files_source(video):
+    """`find_track_files_source`, but None when no Track files can be made."""
+    try:
+        return find_track_files_source(video)
+    except NoTrackFiles:
+        return None
 
 
 def forget(video_id):

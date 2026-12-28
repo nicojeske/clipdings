@@ -8,6 +8,7 @@
   (see _run_scan_command in fireshare.api.upload)
 """
 import json
+import logging
 import re
 import subprocess
 import sys
@@ -104,6 +105,16 @@ def user_client(app):
                             permissions=json.dumps(["view_private", "upload"])))
         db.session.commit()
     return _login(app, USER_USERNAME, USER_PASSWORD)
+
+
+@pytest.fixture
+def log(app, caplog):
+    """caplog with the messages of Fireshare's own logger."""
+    logger = logging.getLogger("fireshare")
+    logger.disabled = False  # the migrations of the app fixture turn it off
+    logger.addHandler(caplog.handler)
+    yield caplog
+    logger.removeHandler(caplog.handler)
 
 
 @pytest.fixture

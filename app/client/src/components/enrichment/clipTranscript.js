@@ -1,5 +1,6 @@
-// Pure helpers for the Transcript tab: grouping words into turns, locating the current word and
+// Pure helpers for the Transcript tab: grouping words into turns, locating the current words and
 // windowing a long list of variable-height turns. Times are source seconds (see clipSeek.js).
+import { currentWords } from './crosstalk'
 
 // Turns with their words. The flat, time-sorted words are split to turns by time and Speaker (turns
 // of different Speakers may overlap: Crosstalk); `unsure` marks a word the transcription may have misheard
@@ -20,32 +21,10 @@ export const groupTurns = (transcript) => {
   return out
 }
 
-// {turn, word} indices of the last word that has started at time t, or null before the first.
-export const currentPosition = (turns, t) => {
-  let lo = 0
-  let hi = turns.length - 1
-  let ti = -1
-  while (lo <= hi) {
-    const mid = (lo + hi) >> 1
-    if (turns[mid].words.length && turns[mid].words[0].start <= t) {
-      ti = mid
-      lo = mid + 1
-    } else hi = mid - 1
-  }
-  while (ti >= 0 && !turns[ti].words.length) ti--
-  if (ti < 0) return null
-  const ws = turns[ti].words
-  lo = 0
-  hi = ws.length - 1
-  let wi = 0
-  while (lo <= hi) {
-    const mid = (lo + hi) >> 1
-    if (ws[mid].start <= t) {
-      wi = mid
-      lo = mid + 1
-    } else hi = mid - 1
-  }
-  return { turn: ti, word: wi }
+// Map of turn index -> index of the word being spoken in it at source second t (see currentWords).
+export const currentWordsByTurn = (turns, t) => {
+  const words = turns.flatMap(({ speaker, words }, turn) => words.map((w, word) => ({ speaker, start: w.start, end: w.end, turn, word })))
+  return new Map(currentWords(words, t).map((w) => [w.turn, w.word]))
 }
 
 // Prefix sums of heights: offsets[i] is the top of item i, offsets[n] the total height.
@@ -78,9 +57,15 @@ const WORD_PX = 48 // rough average width of a word plus its gap
 const LINE_PX = 22
 const TURN_CHROME_PX = 34 // Speaker label row plus spacing
 
-// Height guess for a turn that has not been measured yet.
-export const estimateHeight = (turn, width) => {
-  const perLine = Math.max(1, Math.floor((width || 300) / WORD_PX))
+// Layout of a turn: its Speaker's colour bar and the gap after it, and the indent of one that runs over another.
+export const TURN_BAR_PX = 3
+export const TURN_GAP_PX = 8
+export const TURN_INDENT_PX = 24
+
+// Height guess for a turn that has not been measured yet, in a list `width` px wide.
+export const estimateHeight = (turn, width, indented = false) => {
+  const textWidth = (width || 300) - TURN_BAR_PX - TURN_GAP_PX - (indented ? TURN_INDENT_PX : 0)
+  const perLine = Math.max(1, Math.floor(textWidth / WORD_PX))
   return TURN_CHROME_PX + Math.max(1, Math.ceil(turn.words.length / perLine)) * LINE_PX
 }
 
