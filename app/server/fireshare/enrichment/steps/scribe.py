@@ -26,7 +26,7 @@ from ...models import Video, VideoGameLink
 from ...review import service as review
 from ...speakers import FROM_TRACKS, MIC_SPEAKER
 from ...speakers.service import speakers_of_words
-from ...tracks import MIX, ON_THE_CLIPS_TIME, SILENCE_DBFS, levels, silent_tracks, sound_args
+from ...tracks import MIX, SILENCE_DBFS, levels, listen_args, silent_tracks
 from ...util import has_audio_stream
 from ..models import EnrichmentStep
 from ..providers import Adapter
@@ -350,10 +350,9 @@ class OpenRouterClient:
 
 def extract_audio(media_path, out_path, track=MIX):
     """The Mix or one Track as mono 16 kHz FLAC: MAI rejects some Opus files as malformed."""
-    on_time = [] if track == MIX else ['-af', ON_THE_CLIPS_TIME]
     proc = subprocess.run(
-        ['ffmpeg', '-nostdin', '-y', '-v', 'error', '-i', str(media_path), *sound_args(media_path, track), '-vn',
-         *on_time, '-ac', '1', '-ar', '16000', '-c:a', 'flac', str(out_path)],
+        ['ffmpeg', '-nostdin', '-y', '-v', 'error', '-i', str(media_path), *listen_args(media_path, track),
+         '-ac', '1', '-ar', '16000', '-c:a', 'flac', str(out_path)],
         capture_output=True, text=True, timeout=600)
     if proc.returncode != 0:
         raise RuntimeError(f'ffmpeg audio extract failed: {proc.stderr[-300:]}')

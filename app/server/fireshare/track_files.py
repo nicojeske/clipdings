@@ -7,6 +7,7 @@ there. Nothing here takes the video lock: that is held through a whole transcode
 has to be answered within a client's 30 seconds.
 
 - `respond(video_id, track)`: what every route that serves Track files answers with.
+- `details(video)`: what the Clip's details say about its Tracks.
 - `remove(video_id)`: for whatever changes or removes a trim. A deleted Clip loses its whole folder.
 """
 import hashlib
@@ -53,6 +54,15 @@ def respond(video_id, track):
     except tracks.NoTrackFiles as e:
         return _error(str(e), 404)
     return _error('The file of this Clip keeps changing. Try again later.', 503)
+
+
+def details(video):
+    """{'tracks': [{name, silent}], 'track_files': whether Track files can be made right now}."""
+    try:
+        possible = bool(tracks.find_track_files_source(video))
+    except tracks.NoTrackFiles:
+        possible = False
+    return {'tracks': tracks.clip_tracks(video), 'track_files': possible}
 
 
 def _error(reason, status):

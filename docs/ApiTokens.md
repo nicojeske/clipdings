@@ -484,7 +484,8 @@ what you send from then on: later saves are whole, so a label left out there is 
 
 In a transcript with `"made_from": "tracks"` the speaker `mic` is everything on the Recorder's
 microphone. Its Person is the clip's Recorder, so naming it, by a save or by the speaker route,
-corrects the Recorder, and `null` makes the Recorder unknown. A revert undoes that. Therefore:
+corrects the Recorder, and `null` makes the Recorder unknown. A revert undoes that, also when there
+is no correction; `chosen` in the speaker `mic` says whether there is such a naming to undo. Therefore:
 
 * Send `mic` in `persons` only when your user changed it, and `null` when they cleared it. Left
   out, it keeps its Person in every save, also a later one.

@@ -19,7 +19,7 @@ from flask import current_app
 from ...speakers import MIC_SPEAKER, made_from_tracks
 from ...speakers.overlap import merge_spans, overlap_fraction, speaker_spans, subtract, voice_spans
 from ...speakers.service import learn_after_embed, replace_speakers
-from ...tracks import MIX, ON_THE_CLIPS_TIME, sound_args
+from ...tracks import MIX, listen_args
 from ..providers import Adapter
 from ..registry import register_step
 
@@ -36,10 +36,9 @@ class EmbedderUnavailable(RuntimeError):
 
 
 def extract_wav(media_path, out_path, track=MIX):
-    on_time = [] if track == MIX else ['-af', ON_THE_CLIPS_TIME]
     proc = subprocess.run(
-        ['ffmpeg', '-nostdin', '-y', '-v', 'error', '-i', str(media_path), *sound_args(media_path, track), '-vn',
-         *on_time, '-ac', '1', '-ar', str(SAMPLE_RATE), '-c:a', 'pcm_s16le', str(out_path)],
+        ['ffmpeg', '-nostdin', '-y', '-v', 'error', '-i', str(media_path), *listen_args(media_path, track),
+         '-ac', '1', '-ar', str(SAMPLE_RATE), '-c:a', 'pcm_s16le', str(out_path)],
         capture_output=True, text=True, timeout=600)
     if proc.returncode != 0:
         raise RuntimeError(f'ffmpeg wav extract failed: {proc.stderr[-300:]}')
