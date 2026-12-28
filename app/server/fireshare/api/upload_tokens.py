@@ -41,7 +41,7 @@ from flask_login import current_user
 
 from .. import db, logger
 from .. import permissions as P
-from .. import compilation, source_note, util
+from .. import compilation, persons, source_note, util
 from ..constants import SUPPORTED_FILE_TYPES
 from ..ip_whitelist import get_client_ip
 from ..models import (CustomTag, FolderRule, GameMetadata, Image, ImageFolderRule, ImageInfo,
@@ -559,7 +559,15 @@ def _prepare_upload(raw_filename, file_size):
     }, None
 
 
-def _finish_upload(plan, save_path, token_user):
+def _parse_recorder():
+    """(the upload's `recorder_id` or None, error_response)."""
+    try:
+        return persons.parse_recorder_id(request.form.get('recorder_id')), None
+    except ValueError as e:
+        return None, Response(status=400, response=str(e))
+
+
+def _finish_upload(plan, save_path, token_user, recorder_id):
     """Hand a fully written upload to the background scan and answer the caller."""
     video_id = None
     if plan['media_type'] == 'image':
@@ -576,6 +584,7 @@ def _finish_upload(plan, save_path, token_user):
         video_id = util.video_id(Path(save_path))
         if plan['uses'] is not None:
             compilation.record(video_id, plan['source_note'], plan['uses'])
+        persons.save_upload_recorder(video_id, recorder_id)
         _launch_scan_video(save_path, plan['config'], plan['tag_ids'], plan['game_id'],
                            plan['title'], uploaded_by=token_user.id,
                            client_mtime=plan['client_mtime'], recorded_at=plan['recorded_at'],
@@ -612,6 +621,7 @@ def token_upload(token_user):
       kind / reason / quote  optional Source Note
       uses          optional comma-separated video ids of the clips a Highlight
                     Compilation uses; only read with kind=highlight_compilation
+      recorder_id   optional id of the Person on the Mic; ignored on a Clip without Tracks
     """
     if 'file' not in request.files:
         return Response(status=400, response='A "file" part is required.')
@@ -626,10 +636,13 @@ def token_upload(token_user):
     plan, error = _prepare_upload(file.filename, file_size)
     if error:
         return error
+    recorder_id, error = _parse_recorder()
+    if error:
+        return error
 
     save_path = _unique_save_path(plan['upload_directory'], plan['filename'], plan['filetype'])
     file.save(save_path)
-    return _finish_upload(plan, save_path, token_user)
+    return _finish_upload(plan, save_path, token_user, recorder_id)
 
 
 @api.route('/api/upload/token/chunked', methods=['POST'])
@@ -650,7 +663,7 @@ def token_upload_chunked(token_user):
       fileName     the finished file's name; its extension picks video or image (required)
       fileSize     the finished file's size in bytes, verified after reassembly (required)
       title / folder / game_id / game / tag_ids / lastModified / recordedAt /
-      kind / reason / quote / uses as for /api/upload/token
+      kind / reason / quote / uses / recorder_id as for /api/upload/token
     """
     if 'blob' not in request.files:
         return Response(status=400, response='A "blob" part is required.')
@@ -678,11 +691,18 @@ def token_upload_chunked(token_user):
     if not os.path.realpath(temp_path).startswith(os.path.realpath(upload_directory) + os.sep):
         return Response(status=400)
 
+    chunk_paths = [os.path.join(upload_directory, f"{check_sum}.part{i:04d}")
+                   for i in range(1, total_chunks + 1)]
+    recorder_id, error = _parse_recorder()
+    if error:
+        # This ends the upload, so the parts sent before go too.
+        for chunk_path in chunk_paths:
+            Path(chunk_path).unlink(missing_ok=True)
+        return error
+
     with open(temp_path, 'wb') as f:
         f.write(blob.read())
 
-    chunk_paths = [os.path.join(upload_directory, f"{check_sum}.part{i:04d}")
-                   for i in range(1, total_chunks + 1)]
     held = sum(1 for p in chunk_paths if os.path.exists(p))
     if held != total_chunks:
         # How many parts are really here, rather than a bare "not yet". A caller
@@ -733,7 +753,7 @@ def token_upload_chunked(token_user):
                 pass
         return Response(status=500, response='Error reassembling file.')
 
-    return _finish_upload(plan, save_path, token_user)
+    return _finish_upload(plan, save_path, token_user, recorder_id)
 
 
 # ---------------------------------------------------------------------------
@@ -839,7 +859,7 @@ def _offerable_tags(user):
 @api.route('/api/upload/token/options', methods=['GET'])
 @upload_token_required
 def token_upload_options(token_user):
-    """The folders, games and tags an upload may name, so a tool can offer real choices.
+    """The folders, games, tags and Persons an upload may name, so a tool can offer real choices.
 
     Games are listed in full rather than through /api/games, which hides games
     with nothing linked to them yet: those are exactly the ones an upload might
@@ -894,6 +914,8 @@ def token_upload_options(token_user):
             for g in games
         ],
         'tags': [t.json() for t in _offerable_tags(token_user)],
+        'persons': [{'id': p.id, 'name': p.name}
+                    for p in sorted(persons.Person.query.all(), key=lambda p: p.name.lower())],
     })
 
 
