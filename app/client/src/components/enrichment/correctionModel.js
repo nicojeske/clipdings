@@ -1,4 +1,7 @@
+import { currentWords } from './crosstalk'
 import { labelNumber } from './speakerStyle'
+
+export { overlapIndexes } from './crosstalk'
 
 // Pure correction model under the timeline editor. A doc is the Transcript being corrected:
 // {words: [{id, text, start, end, speaker, logprob?, unsure, touched?}], persons: {label: personId|null}, known, seq, load}.
@@ -589,14 +592,6 @@ export const turnBoundaries = (turns) =>
     return a.speaker !== b.speaker && a.end <= b.start ? [{ i, a, b, at: (a.end + b.start) / 2 }] : []
   })
 
-// For each turn (from buildTurns), the index of the closest earlier turn it overlaps in time, or -1.
-// The panel indents such a line and labels it "over <name>".
-export const overlapIndexes = (turns) =>
-  turns.map((tu, k) => {
-    for (let j = k - 1; j >= 0; j--) if (turns[j].end > tu.start) return j
-    return -1
-  })
-
 // Session undo: the docs before each edit made since the editor opened. Nothing is kept
 // server-side; an undo is saved like any other edit.
 export const startSession = (doc) => ({ doc, history: [], future: [] })
@@ -628,18 +623,8 @@ export const redo = (session) =>
     ? { doc: session.future[session.future.length - 1], history: [...session.history, session.doc], future: session.future.slice(0, -1) }
     : session
 
-const HIGHLIGHT_GRACE_S = 1 // a word stops being current this long after it ended (silence)
-
-// Ids of every word being spoken at source second t, earliest first: per Speaker the last word
-// that has started, until HIGHLIGHT_GRACE_S after it ended. Empty before the first word.
-export const currentWordIds = (words, t) => {
-  const latest = new Map()
-  for (const w of words) {
-    const seen = latest.get(w.speaker)
-    if (w.start <= t && (!seen || w.start >= seen.start)) latest.set(w.speaker, w)
-  }
-  return [...latest.values()].filter((w) => t <= w.end + HIGHLIGHT_GRACE_S).sort((a, b) => a.start - b.start).map((w) => w.id)
-}
+// Ids of every word being spoken at source second t, earliest first (see currentWords).
+export const currentWordIds = (words, t) => currentWords(words, t).map((w) => w.id)
 
 const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 
