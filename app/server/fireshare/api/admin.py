@@ -13,7 +13,7 @@ from werkzeug.security import generate_password_hash
 
 from sqlalchemy import func
 
-from .. import db, logger, util, discord_notify, discord_oauth, fork_ext
+from .. import db, logger, util, discord_notify, discord_oauth, fork_ext, track_files
 from ..constants import PUBLIC_UPLOAD_WARNING, DISCORD_LOGIN_WARNING
 from ..models import Video, VideoInfo, VideoView, GameMetadata, VideoGameLink, VideoTagLink, Image, ImageInfo, ImageGameLink, ImageTagLink, ImageView, TranscodeJob, MediaFolder
 from .. import permissions as perms
@@ -726,6 +726,7 @@ def bulk_remove_crop():
                 f = derived_dir / fname
                 if f.exists():
                     f.unlink()
+            track_files.remove(vid_id)
             video_info.has_crop = False
             video_info.start_time = None
             video_info.end_time = None
