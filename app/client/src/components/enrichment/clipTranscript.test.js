@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildOffsets, currentPosition, estimateHeight, groupTurns, speakerName, visibleRange } from './clipTranscript'
+import { buildOffsets, currentWordsByTurn, estimateHeight, groupTurns, speakerName, visibleRange } from './clipTranscript'
 
 const transcript = {
   speakers: [
@@ -55,21 +55,35 @@ describe('groupTurns', () => {
   })
 })
 
-describe('currentPosition', () => {
-  const turns = groupTurns(transcript)
-  it('finds the word being spoken', () => {
-    expect(currentPosition(turns, 0.6)).toEqual({ turn: 0, word: 1 })
-    expect(currentPosition(turns, 2)).toEqual({ turn: 1, word: 0 })
+describe('currentWordsByTurn', () => {
+  const at = (turns, t) => Object.fromEntries(currentWordsByTurn(turns, t))
+  // speaker_0 talks from 0 to 6; the other two interject, one of them twice
+  const crosstalk = groupTurns({
+    turns: [
+      { speaker: 'speaker_0', start: 0, end: 6 },
+      { speaker: 'speaker_1', start: 1, end: 1.5 },
+      { speaker: 'speaker_2', start: 1.2, end: 2 },
+      { speaker: 'speaker_1', start: 5, end: 7 },
+    ],
+    words: [
+      { text: 'a', start: 0, end: 1.1, speaker: 'speaker_0' },
+      { text: 'b', start: 1, end: 1.5, speaker: 'speaker_1' },
+      { text: 'c', start: 1.1, end: 3, speaker: 'speaker_0' },
+      { text: 'd', start: 1.2, end: 2, speaker: 'speaker_2' },
+      { text: 'e', start: 4.5, end: 6, speaker: 'speaker_0' },
+      { text: 'f', start: 5, end: 7, speaker: 'speaker_1' },
+    ],
   })
-  it('keeps the last spoken word during a gap', () => {
-    expect(currentPosition(turns, 1.5)).toEqual({ turn: 0, word: 1 })
+  it('says for every turn somebody is talking in which word it is', () => {
+    expect(at(crosstalk, 0.5)).toEqual({ 0: 0 })
+    expect(at(crosstalk, 1.3)).toEqual({ 0: 1, 1: 0, 2: 0 })
+    expect(at(crosstalk, 5.5)).toEqual({ 0: 2, 3: 0 })
   })
-  it('is null before the first word and with no turns', () => {
-    expect(currentPosition(turns, -1)).toBeNull()
-    expect(currentPosition([], 3)).toBeNull()
-  })
-  it('stays on the last word after the end', () => {
-    expect(currentPosition(turns, 99)).toEqual({ turn: 2, word: 0 })
+  it('has no word before the first, in a long pause and after the end', () => {
+    expect(at(crosstalk, -1)).toEqual({})
+    expect(at(crosstalk, 4.2)).toEqual({})
+    expect(at(crosstalk, 99)).toEqual({})
+    expect(at([], 3)).toEqual({})
   })
 })
 
@@ -92,6 +106,10 @@ describe('estimateHeight', () => {
     const short = estimateHeight({ words: new Array(3) }, 400)
     const long = estimateHeight({ words: new Array(300) }, 400)
     expect(long).toBeGreaterThan(short)
+  })
+  it('allows for the narrower lines of an indented turn', () => {
+    const turn = { words: new Array(60) }
+    expect(estimateHeight(turn, 300, true)).toBeGreaterThan(estimateHeight(turn, 300, false))
   })
 })
 
