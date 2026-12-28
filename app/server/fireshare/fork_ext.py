@@ -56,8 +56,7 @@ def on_clip_deleted(video_id):
         source_note.forget(video_id)
         compilation.forget(video_id)
         tracks.forget(video_id)
-        persons.forget_upload_recorder(video_id)
-        persons.forget_recorder_choice(video_id)
+        persons.forget_recorder(video_id)
         lore.forget_clip(video_id)
         lore_suggestions.forget_clip(video_id)
     except Exception as e:

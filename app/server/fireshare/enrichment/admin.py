@@ -165,20 +165,29 @@ def force_rerun_scribe(video_id, user):
 
 def renormalise_scribe():
     """Rebuild every done scribe output from its stored raw reply, so old Transcripts gain
-    what `normalise` learned later. No provider call; Speakers keep
-    their labels, and a Correction is never touched (only Scribe's original is rewritten). Clips without a usable raw reply are left alone. Returns how many changed."""
+    what `normalise` learned later. No provider call. A Correction is never touched (only Scribe's
+    original is rewritten). Speakers keep their labels in a Transcript from the Mix; in one from the
+    Tracks a friend can get another number, and then takes the name along. Clips without a usable raw
+    reply are left alone. Returns how many changed."""
     import json
     from . import storage
+    from ..speakers import made_from_tracks
+    from ..speakers.overlap import speaker_spans
+    from ..speakers.service import follow_transcript
     from .steps.scribe import normalise
     n = 0
-    for row in EnrichmentStep.query.filter_by(step='scribe', status=DONE):
+    corrected = _corrected_ids()
+    for row in EnrichmentStep.query.filter_by(step='scribe', status=DONE).all():
         path = storage.raw_path(row.video_id, 'scribe')
         try:
             out = normalise(json.loads(path.read_text())['raw'])
         except (OSError, ValueError, KeyError, TypeError):
             continue
         if out != row.output:
+            moved = speaker_spans(out['words']) != speaker_spans((row.output or {}).get('words', []))
             row.output = out
+            if moved and made_from_tracks(out) and row.video_id not in corrected:
+                follow_transcript(row.video_id, out)
             n += 1
     db.session.commit()
     return n

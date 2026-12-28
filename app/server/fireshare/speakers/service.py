@@ -8,9 +8,9 @@ from .. import db
 from ..corrections import Correction
 from ..enrichment.models import DONE, RUNNING, EnrichmentStep
 from ..models import Video
-from ..persons import Person, candidate_persons, choose_recorder, recorder_for, tagged_persons
-from . import CONFIRMED, MIC_SPEAKER, SEED, Speaker, VoiceSample
-from .overlap import MATCH_THRESHOLD, best_match
+from ..persons import Person, candidate_persons, choose_recorder, recorder_for, recorder_was_chosen, tagged_persons
+from . import CONFIRMED, MIC_SPEAKER, SEED, Speaker, VoiceSample, made_from_tracks
+from .overlap import MATCH_THRESHOLD, best_match, speaker_spans
 
 SUGGEST_CUTOFF = 0.35
 
@@ -81,11 +81,12 @@ def _clip(video_id):
 
 def recorder_on_the_mic(video_id):
     """{MIC_SPEAKER: the Recorder's person id, or None} on a Clip whose Transcript was made from the
-    Tracks, {} on any other. Worked out when read and never kept with the Speaker: the Recorder
+    Tracks (a Correction's words, else the transcribed ones), {} on any other. Worked out when read and never kept with the Speaker: the Recorder
     can change without anybody touching the Transcript (an account linked later)."""
-    from ..enrichment.steps.scribe import made_from_tracks
+    correction = Correction.query.filter_by(video_id=video_id).first()
     step = EnrichmentStep.query.filter_by(video_id=video_id, step='scribe').first()
-    if step is None or not made_from_tracks(step.output):  # kept while a re-run is pending or running
+    said_by = {'made_from': correction.made_from} if correction else step and step.output
+    if not made_from_tracks(said_by):  # a step's output is kept while a re-run is pending or running
         return {}
     recorder = recorder_for(_clip(video_id))
     return {MIC_SPEAKER: recorder.id if recorder else None}
@@ -95,7 +96,8 @@ def speaker_views(video, labels):
     """One view per label: confirmed Person, suggested Person with score, or anonymous.
     On a Clip with a Correction the Persons come from the Correction, never from Speaker
     rows; otherwise a confirmation shows as soon as the Speaker exists (Scribe creates it).
-    The Mic's Speaker is the Recorder, whom nobody has to confirm.
+    The Mic's Speaker is the Recorder, whom nobody has to confirm; `chosen` in its view (and in no other)
+    says whether a Reviewer named them, which a revert undoes.
     A suggestion needs the embedding `embed` adds to the Speaker row with that label, so a
     label without a row (split off or added in an editor) never has one."""
     rows = {s.label: s for s in Speaker.query.filter_by(video_id=video.video_id)}
@@ -121,6 +123,8 @@ def speaker_views(video, labels):
             hit = suggestion(row.embedding)
             views.append(_view(label, people[hit[0]], 'suggested', hit[1], voiced) if hit and hit[0] in people
                          else _view(label, has_voice=voiced))
+        if label in on_mic:
+            views[-1]['chosen'] = recorder_was_chosen(video.video_id)
     return views
 
 
@@ -181,7 +185,11 @@ def learn_at_review(video_id):
     when it finishes too."""
     if Correction.query.filter_by(video_id=video_id).first() is None:
         learn(video_id)
-        return
+    else:
+        _queue_embed(video_id)
+
+
+def _queue_embed(video_id):
     row = EnrichmentStep.query.filter_by(video_id=video_id, step='embed').first()
     if row is None:
         db.session.add(EnrichmentStep(video_id=video_id, step='embed'))
@@ -217,8 +225,22 @@ def _release_seeds(speaker_ids):
             .update({'source_speaker_id': None}, synchronize_session=False)
 
 
+def speakers_of_words(video_id, transcript):
+    """Stage: the Clip's Speakers are those of the `transcript`'s words from now on, still without voices.
+    They exist as soon as the Transcript does, so that a confirmed Person carries over without waiting
+    for `embed`, which adds the voices."""
+    replace_speakers(video_id, {label: {'spans': [list(s) for s in spans], 'embedding': None}
+                                for label, spans in speaker_spans(transcript['words']).items()}, transcript)
+
+
+def follow_transcript(video_id, transcript):
+    """Stage: the Clip shows words of another transcription now, whose labels mean other Speakers."""
+    speakers_of_words(video_id, transcript)
+    _queue_embed(video_id)
+
+
 def replace_speakers(video_id, new, transcript):
-    """Rebuild a Clip's Speakers from `new` = {label: {'spans': [...], 'embedding': [...]}}, found in
+    """Stage: rebuild a Clip's Speakers from `new` = {label: {'spans': [...], 'embedding': [...]}}, found in
     `transcript` (a scribe output or an effective one).
 
     The old Speakers are deleted with their confirmed samples, which `embed` learns again
@@ -229,7 +251,6 @@ def replace_speakers(video_id, new, transcript):
     In a Transcript from the Tracks the Mic's Speaker is there as long as it has words, also
     without a voice, so that it can be named. It is the Recorder by its label alone, and nobody
     else takes over their name, neither from the old Mic nor from an old Speaker who had it."""
-    from ..enrichment.steps.scribe import made_from_tracks
     from_tracks = made_from_tracks(transcript)
     if from_tracks and any(w['speaker'] == MIC_SPEAKER for w in transcript['words']):
         new = {MIC_SPEAKER: {'spans': []}, **new}
@@ -261,7 +282,7 @@ def replace_speakers(video_id, new, transcript):
         pid = persons[label]
         db.session.add(Speaker(video_id=video_id, label=label, embedding=data.get('embedding'),
                                spans=data['spans'], person_id=pid if pid in known else None))
-    db.session.commit()
+    db.session.flush()
 
 
 def delete_samples_for_video(video_id):

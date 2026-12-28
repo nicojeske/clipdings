@@ -213,6 +213,12 @@ def test_the_language_is_that_of_the_track_with_more_words(admin_client, transcr
     assert clip_context(admin_client, transcribed(**said))["transcript"]["language"] == language
 
 
+def test_without_a_language_on_the_track_with_more_words_it_is_the_other_ones(admin_client, transcribed, scribe_client):
+    scribe_client.on("mic").scribe_error = "Scribe is down"  # only that model tells the language
+    vid = transcribed(mic=[word("so", 0.1, 0.3), word("so", 0.4, 0.6)], voice=[word("ja", 0.8, 1.0)])
+    assert clip_context(admin_client, vid)["transcript"]["language"] == "deu"
+
+
 # --- what the Transcript was made from ---------------------------------------------------
 
 @pytest.fixture
@@ -255,7 +261,9 @@ def test_a_transcript_from_the_mix_stays_on_a_clip_with_tracks_until_it_is_trans
 
 
 def correct(client, vid, words):
-    resp = client.put(f"/api/clips/{vid}/correction", json={"extends": None, "revision": None, "persons": {}, "words": [
+    loaded = clip_context(client, vid)["transcript"]["transcription"]
+    resp = client.put(f"/api/clips/{vid}/correction", json={
+        "extends": None, "revision": None, "transcription": loaded, "persons": {}, "words": [
         {"speaker": speaker, "text": text, "start": start, "end": end} for speaker, text, start, end in words]})
     assert resp.status_code in (200, 201), resp.get_data(as_text=True)
 
@@ -294,11 +302,11 @@ STORED = {"tracks": {
 def test_the_stored_replies_of_both_tracks_become_one_transcript():
     words = [{"text": "Geh", "start": 0.0, "end": 0.4, "speaker": "mic"},
              {"text": "links.", "start": 1.0, "end": 1.4, "speaker": "mic", "unsure": True},
-             {"text": "ja", "start": 1.6, "end": 1.9, "speaker": "speaker_2"}]  # speaker_1 said only an invented word
+             {"text": "ja", "start": 1.6, "end": 1.9, "speaker": "speaker_1"}]  # another only said an invented word
     assert scribe.normalise(STORED) == {
-        "language": "deu", "made_from": "tracks", "speakers": ["mic", "speaker_2"], "words": words,
+        "language": "deu", "made_from": "tracks", "speakers": ["mic", "speaker_1"], "words": words,
         "turns": [{"speaker": "mic", "start": 0.0, "end": 1.4, "text": "Geh links."},
-                  {"speaker": "speaker_2", "start": 1.6, "end": 1.9, "text": "ja"}],
+                  {"speaker": "speaker_1", "start": 1.6, "end": 1.9, "text": "ja"}],
         "laughter": [{"start": 3.0, "end": 3.4, "track": "voice"}]}
 
 

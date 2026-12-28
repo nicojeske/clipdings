@@ -407,7 +407,7 @@ accepted on this list of routes, and on no other. Send it the same way (`Authori
 | `GET /api/clips/<id>/context` | the clip's Clip Context; `lore`, the Lore Entries that list the clip, is only in it when the token's owner is an admin |
 | `GET /api/clips/<id>/speakers` | `{speakers, persons}`: the speakers with Person suggestions, and the Persons to pick from |
 | `PUT /api/clips/<id>/speakers/<label>` | set a speaker's Person: `{"person_id": int \| null}`; the answer's `correction` is the correction it wrote into, or `null`; `previous_saved_by` is who had saved that one last, if not the token's owner, else `null` |
-| `PUT /api/clips/<id>/correction` | save a correction: `{"extends": id \| null, "revision": int \| null, "words": [...], "persons": {...}}`, see below |
+| `PUT /api/clips/<id>/correction` | save a correction: `{"extends": id \| null, "revision": int \| null, "transcription": string \| null, "words": [...], "persons": {...}}`, see below |
 | `DELETE /api/clips/<id>/correction` | revert to the automatic transcript (204), see below |
 | `PUT /api/clips/<id>/reviewed` | mark reviewed |
 | `DELETE /api/clips/<id>/reviewed` | unmark reviewed |
@@ -449,22 +449,32 @@ stored in the meantime:
 | Based on | Send |
 | --- | --- |
 | a correction | `"extends": "<its id>", "revision": <its revision>` |
-| the automatic transcript, no correction yet | `"extends": null, "revision": null` |
+| the automatic transcript, no correction yet | `"extends": null, "revision": null, "transcription": "<transcript.transcription>"` |
 
 A word is `{"text", "start", "end", "speaker"}`. Send back `logprob` and `unsure` as the Clip
 Context gave them, but only on words nobody has touched.
 
-Any other pairing is a `400`. A save can be refused with `409`, and then stores nothing:
+Any other pairing of `extends` and `revision` is a `400`. `transcription` names the automatic
+transcript your words are from. Take it from the Clip Context, and send `null` when that had no
+transcript. It is only read with `"extends": null`.
+
+A save can be refused with `409`, and then stores nothing:
 
 * `"code": "correction_outdated"`: somebody saved, named a speaker or started a
   correction since. The body also has the fields above for the correction as it is now, so
   `saved_by` (`null` if that account is gone) and `saved_at` say who and when. Read the Clip
   Context again and go on from there. `by_you` is `true` when the token's owner saved it
   last (from another PC, say): don't tell them that they changed it themselves.
+* `"code": "transcript_outdated"`: the clip was transcribed again since you loaded it, and its
+  words and speaker labels are others now. Read the Clip Context again.
 * `"code": "correction_reset"`: the correction in `extends` no longer exists. It was
   reverted, or replaced by another one.
 
-A save without the `revision` key is never refused as outdated; the last one wins.
+A save without the `revision` key is never refused as outdated; the last one wins. One without the
+`transcription` key is never refused as `transcript_outdated`: when the clip was transcribed again
+meanwhile, your words replace the new transcript. Fireshare then has to tell by the labels whether
+they are from the Tracks or from the Mix (`made_from`), and takes them for the Mix's in doubt, for
+example when nobody is `mic` any more. So send it.
 
 The save that starts a correction (`"extends": null`) doesn't erase names by leaving them
 out: a speaker with words that `persons` says nothing about keeps the Person it has by then,

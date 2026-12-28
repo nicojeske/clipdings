@@ -23,6 +23,14 @@ from ..persons import Person
 
 SEED, CONFIRMED = 'seed', 'confirmed'
 MIC_SPEAKER = 'mic'  # in a Transcript made from the Tracks the label of everything on the Mic; reserved for it
+FROM_TRACKS = 'tracks'  # `made_from` of such a Transcript
+
+
+def made_from_tracks(transcript):
+    """Whether a Transcript (a scribe output or an effective one) was made from the Mic and the Voice
+    Track, so that `mic` in it is the Recorder's microphone. False: from the Mix, also on a Clip with
+    Tracks, and for None."""
+    return (transcript or {}).get('made_from') == FROM_TRACKS
 
 
 class Speaker(db.Model):

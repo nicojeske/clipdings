@@ -21,14 +21,14 @@ import requests
 from ... import db
 from ...models import Video, VideoGameLink, VideoInfo
 from ...persons import recorder_for
-from ...speakers import MIC_SPEAKER
+from ...speakers import MIC_SPEAKER, made_from_tracks
 from ...speakers.service import speaker_views
 from ...tracks import sound_args
 from ...util import get_video_duration
 from ..models import EnrichmentStep
 from ..providers import Adapter
 from ..registry import register_step
-from .scribe import group_turns, is_unsure, made_from_tracks
+from .scribe import group_turns, is_unsure
 
 API_URL = 'https://openrouter.ai/api/v1/chat/completions'
 MODEL_ID = 'google/gemini-3.8-flash'
@@ -145,7 +145,7 @@ def transcript_fingerprint(transcript, people=None):
         return None
     read = transcript_lines(transcript)
     if made_from_tracks(transcript):
-        read += [f"laugh {laugh['track']} {laugh['start']:.1f}" for laugh in transcript['laughter']]
+        read += [f"laugh {laugh.get('track')} {laugh['start']:.1f}" for laugh in transcript['laughter']]
         read += [f'person {label} {person_id}' for label, (person_id, _) in people.items()]
     return hashlib.sha256('\n'.join(read).encode()).hexdigest()
 
@@ -181,7 +181,9 @@ def rerun_if_stale_after_run(video_id):
         rerun_if_transcript_changed(video_id)
 
 
-LAUGH_SIDES = {'mic': 'from mic', 'voice': 'in the voice chat'}  # by the laugh's Track
+# By the laugh's Track, which it doesn't have when it was heard on the Mix (a Correction made on an earlier
+# transcription, from the Tracks).
+LAUGH_SIDES = {'mic': ' from mic', 'voice': ' in the voice chat', None: ''}
 
 
 def _who_is_who_text(people):
@@ -208,7 +210,7 @@ def build_prompt(title, game, duration, lines, lore, people=None, laughter=()):
                  'misheard, so do not build on it alone):\n' + ('\n'.join(lines) if lines else '(no speech)') + '\n')
     if people is not None and laughter:
         parts.append('Laughter that was heard:\n' + ''.join(
-            f"[{laugh['start']:.1f}s] laughter {LAUGH_SIDES[laugh['track']]}\n" for laugh in laughter))
+            f"[{laugh['start']:.1f}s] laughter{LAUGH_SIDES[laugh.get('track')]}\n" for laugh in laughter))
     parts.append(SCHEMA)
     return '\n'.join(parts)
 

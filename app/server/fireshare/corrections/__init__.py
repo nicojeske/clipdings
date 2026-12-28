@@ -6,6 +6,8 @@ Correction (an integer key could be reused by SQLite). `words` is the full word 
 the shape of the scribe step's output (`text`, `start`, `end`, `speaker`, and `unsure` or
 `logprob` only on words nobody touched); `persons` maps each Speaker label to a person id or None
 (always None for the Mic's Speaker, whose Person is the Clip's Recorder).
+`made_from` says of these very words whether they come from the Tracks (`speakers.FROM_TRACKS`), and
+None that they come from the Mix; the scribe step may have run again since they were loaded.
 `revision` starts at 1 and goes up with every save and every naming written into the row, so
 a save can say which state it is based on.
 The transcribed original in the `scribe` step stays unchanged next to it (see `service`).
@@ -28,6 +30,7 @@ class Correction(db.Model):
     video_id = db.Column(db.String(32), nullable=False, unique=True, index=True)
     words = db.Column(db.JSON, nullable=False, default=list)
     persons = db.Column(db.JSON, nullable=False, default=dict)
+    made_from = db.Column(db.String(16), nullable=True)
     revision = db.Column(db.Integer, nullable=False, default=1, server_default='1')
     created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
     saved_by_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='SET NULL'), nullable=True)

@@ -8,7 +8,7 @@ enforced in this app, so the ORM relationships do the work, not the DB constrain
 import re
 from datetime import datetime
 
-from sqlalchemy.orm import backref
+from sqlalchemy.orm import backref, declared_attr
 
 from .. import db, logger, tracks
 from ..models import CustomTag, User, Video, VideoTagLink
@@ -43,26 +43,30 @@ class Person(db.Model):
         }
 
 
-class UploadRecorder(db.Model):
+class NamedRecorder:
+    """Whose Mic a Clip has, as somebody said; at most one row per Clip and table. The ORM clears
+    `person_id` when the Person is deleted."""
+    video_id = db.Column(db.String(32), primary_key=True)
+
+    @declared_attr
+    def person_id(cls):
+        return db.Column(db.Integer, db.ForeignKey('person.id', ondelete='SET NULL'), nullable=True)
+
+    @declared_attr
+    def person(cls):
+        return db.relationship(Person, backref=backref(f'{cls.__tablename__}s'))
+
+
+class UploadRecorder(NamedRecorder, db.Model):
     """Whose Mic a Clip has, as its upload said. No row: the upload named nobody. A row without a
-    Person: it named somebody who has been deleted since (the ORM clears `person_id`)."""
+    Person: it named somebody who has been deleted since."""
     __tablename__ = 'upload_recorder'
 
-    video_id = db.Column(db.String(32), primary_key=True)
-    person_id = db.Column(db.Integer, db.ForeignKey('person.id', ondelete='SET NULL'), nullable=True)
 
-    person = db.relationship(Person, backref=backref('upload_recorders'))
-
-
-class RecorderChoice(db.Model):
+class RecorderChoice(NamedRecorder, db.Model):
     """Whose Mic a Clip with Tracks has, as a Reviewer said by naming the Mic's Speaker. No row: nobody
     did. A row without a Person: they said "nobody", or the Person has been deleted since."""
     __tablename__ = 'recorder_choice'
-
-    video_id = db.Column(db.String(32), primary_key=True)
-    person_id = db.Column(db.Integer, db.ForeignKey('person.id', ondelete='SET NULL'), nullable=True)
-
-    person = db.relationship(Person, backref=backref('recorder_choices'))
 
 
 def person_tag_names():
@@ -92,13 +96,8 @@ def save_upload_recorder(video_id, person_id):
     if person is not None:
         db.session.merge(UploadRecorder(video_id=video_id, person_id=person.id))
     elif Video.query.filter_by(video_id=video_id).first() is None:
-        forget_upload_recorder(video_id)  # left by an earlier upload that was never indexed
+        UploadRecorder.query.filter_by(video_id=video_id).delete()  # left by an earlier upload that was never indexed
     db.session.commit()
-
-
-def forget_upload_recorder(video_id):
-    """Stage the deletion of what the Clip's upload said; the caller commits."""
-    UploadRecorder.query.filter_by(video_id=video_id).delete()
 
 
 def choose_recorder(video, person_id):
@@ -109,9 +108,20 @@ def choose_recorder(video, person_id):
         db.session.merge(RecorderChoice(video_id=video.video_id, person_id=person_id))
 
 
+def recorder_was_chosen(video_id):
+    """Whether a Reviewer said who is on the Mic."""
+    return db.session.get(RecorderChoice, video_id) is not None
+
+
 def forget_recorder_choice(video_id):
     """Stage the deletion of a Reviewer's choice; the caller commits."""
     RecorderChoice.query.filter_by(video_id=video_id).delete()
+
+
+def forget_recorder(video_id):
+    """Stage the deletion of everything said about a deleted Clip's Recorder; the caller commits."""
+    for said_by in (UploadRecorder, RecorderChoice):
+        said_by.query.filter_by(video_id=video_id).delete()
 
 
 def recorder_for(video):
