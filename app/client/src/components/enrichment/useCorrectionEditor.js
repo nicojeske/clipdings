@@ -3,7 +3,8 @@ import { ClipEnrichmentService } from '../../services'
 import { createAutosaver, lostEditNotice, OUTDATED_CODE, outdatedNotice, RESET_CODE } from './correctionAutosave'
 import { lostEdits } from './lostEdits'
 import { REVIEW_STATE } from './clipContextFormat'
-import { adoptPersons, adoptSession, canRedo, canUndo, firstSave, fromTranscript, isAddedInEditor, laughterOf, record, redo, saveRoute, startSession, suggestionsOf, toSave, trimSelfOverlaps, undo } from './correctionModel'
+import { MIC } from './speakerStyle'
+import { adoptPersons, adoptSession, canRedo, canUndo, firstSave, fromTranscript, isAddedInEditor, laterSave, laughterOf, record, redo, saveRoute, startSession, suggestionsOf, toSave, trimSelfOverlaps, undo } from './correctionModel'
 
 const AUTOSAVE_MS = 1500
 
@@ -74,11 +75,18 @@ export const useCorrectionEditor = (videoId, title) => {
         const correctionId = correction ? correction.id : null
         sessionRef.current = s
         knownNames.current = { ...s.doc.persons }
+        const fromTracks = Boolean(c.transcript) && c.transcript.made_from === 'tracks'
+        // Stores a save as it is stated; what it says about the Mic's Person is then known.
+        const store = async (stated) => {
+          const stored = (await ClipEnrichmentService.saveCorrection(videoId, stated)).data
+          if (MIC in stated.persons) knownNames.current = { ...knownNames.current, [MIC]: stated.persons[MIC] }
+          return stored
+        }
         // The save that starts the Correction: names the editor didn't touch are the server's to
         // keep, and the editor takes over what it kept, so that its later saves don't undo that.
         const start = async (body) => {
           const first = firstSave(body, knownNames.current)
-          const stored = (await ClipEnrichmentService.saveCorrection(videoId, first.body)).data
+          const stored = await store(first.body)
           const kept = { ...Object.fromEntries(first.untouched.map((label) => [label, null])), ...stored.kept_persons }
           const known = knownNames.current
           knownNames.current = adoptPersons(known, known, kept)
@@ -94,7 +102,7 @@ export const useCorrectionEditor = (videoId, title) => {
           // would be written into it, and make our own next save outdated.
           send: (body) =>
             namesRef.current.queue.then(async () =>
-              body.extends === null ? start(body) : (await ClipEnrichmentService.saveCorrection(videoId, body)).data,
+              body.extends === null ? start(body) : store(fromTracks ? laterSave(body, knownNames.current) : body),
             ),
           correction,
           delay: AUTOSAVE_MS,

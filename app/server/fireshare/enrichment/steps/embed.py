@@ -98,7 +98,8 @@ class EmbedAdapter(Adapter):
 
     def run(self, inp):
         from ...corrections.service import effective_transcript
-        spans = voice_spans((effective_transcript(inp.video_id) or {}).get('words', []))
+        transcript = effective_transcript(inp.video_id) or {}
+        spans = voice_spans(transcript.get('words', []))
         vectors = {}
         if spans:
             with tempfile.TemporaryDirectory(prefix='embed-') as tmp:
@@ -107,7 +108,7 @@ class EmbedAdapter(Adapter):
                 vectors = self.embedder.embed(wav, spans)
         replace_speakers(inp.video_id, {
             label: {'spans': [list(s) for s in sp], 'embedding': vectors.get(label)}
-            for label, sp in spans.items()})
+            for label, sp in spans.items()}, transcript)
         learn_after_embed(inp.video_id)  # committed with the step's result
         summary = {'speakers': {label: {'embedded': label in vectors, 'dim': len(vectors.get(label) or [])}
                                 for label in spans}}

@@ -17,4 +17,8 @@ describe('speakerColour', () => {
     expect(speakerColour('speaker_9')).toBe(speakerColour('speaker_0'))
     expect(speakerColour('guest')).toBe(speakerColour('speaker_0'))
   })
+  it('gives the Mic a colour that no speaker_n, unsure word or new row has', () => {
+    const taken = [...Array.from({ length: 30 }, (_, n) => speakerColour(`speaker_${n}`)), '#FFD54F', '#B0BEC5']
+    expect(taken).not.toContain(speakerColour('mic'))
+  })
 })

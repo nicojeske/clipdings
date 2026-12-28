@@ -5,6 +5,7 @@ import {
   adoptPersons,
   adoptSession,
   firstSave,
+  laterSave,
   addSpeaker,
   buildTurns,
   clashMessage,
@@ -431,6 +432,36 @@ describe('addSpeaker', () => {
   })
 })
 
+describe("the Mic's Speaker", () => {
+  const onMic = fromTranscript({
+    speakers: [{ label: 'mic', status: 'confirmed', name: 'Ana', person_id: 3 }],
+    words: [
+      { text: 'hello', start: 0, end: 0.5, speaker: 'mic' },
+      { text: 'there', start: 0.6, end: 1, speaker: 'mic' },
+    ],
+  })
+  it('is the first row, before any other label', () => {
+    const d = moveWords(addSpeaker(onMic), ['w1'], 'guest')
+    expect(speakerLabels(d)).toEqual(['mic', 'guest', 'speaker_1'])
+  })
+  it('has speaker_1 as the first Speaker added next to it, also once its words are gone', () => {
+    expect(nextLabel(onMic)).toBe('speaker_1')
+    expect(speakerLabels(splitWords(onMic, ['w0']))).toEqual(['mic', 'speaker_1'])
+    expect(nextLabel(addSpeaker(onMic))).toBe('speaker_2')
+    expect(nextLabel(mergeSpeakers(addSpeaker(onMic), 'mic', 'speaker_1', 3))).toBe('speaker_2')
+  })
+  it('gives words to another Speaker and keeps its Person', () => {
+    const d = moveWords(addSpeaker(onMic), ['w1'], 'speaker_1')
+    expect(toSave(d)).toEqual({
+      words: [
+        { text: 'hello', start: 0, end: 0.5, speaker: 'mic' },
+        { text: 'there', start: 0.6, end: 1, speaker: 'speaker_1' },
+      ],
+      persons: { mic: 3, speaker_1: null },
+    })
+  })
+})
+
 describe('mergeSpeakers', () => {
   const named = setPerson(doc, 'speaker_1', 4)
   it("moves every word of one Speaker to the other, which keeps the Person picked", () => {
@@ -500,6 +531,9 @@ describe('isAddedInEditor', () => {
     expect(isAddedInEditor([sp('speaker_0', false)], 'speaker_0')).toBe(false)
     expect(isAddedInEditor([], 'speaker_0')).toBe(false)
     expect(isAddedInEditor(undefined, 'speaker_0')).toBe(false)
+  })
+  it('is false for the Mic, which can be left without a voice by Crosstalk', () => {
+    expect(isAddedInEditor([sp('mic', false), sp('speaker_1', true)], 'mic')).toBe(false)
   })
 })
 
@@ -1053,6 +1087,26 @@ describe('turnBoundaries', () => {
     expect(turnBoundaries(run)).toEqual([])
     const same = buildTurns([cw('a', 'speaker_0', 0, 1), cw('a2', 'speaker_0', 5, 6)])
     expect(turnBoundaries(same)).toEqual([])
+  })
+})
+
+describe("the Mic's Person in a later save", () => {
+  const words = [{ text: 'a', start: 0, end: 1, speaker: 'mic' }]
+  const said = (persons, base, w = words) => laterSave({ words: w, persons }, base).persons
+
+  it('is left out while the editor has not touched it', () => {
+    expect(said({ mic: 3, speaker_1: 4 }, { mic: 3 })).toEqual({ speaker_1: 4 })
+    expect(said({ speaker_1: 4 }, {})).toEqual({ speaker_1: 4 })
+  })
+  it('is stated once it is named, and as null once it is cleared', () => {
+    expect(said({ mic: 5 }, { mic: 3 })).toEqual({ mic: 5 })
+    expect(said({}, { mic: 3 })).toEqual({ mic: null })
+  })
+  it('is not cleared by a merge that leaves no Mic', () => {
+    expect(said({ speaker_1: 3 }, { mic: 3 }, [{ ...words[0], speaker: 'speaker_1' }])).toEqual({ speaker_1: 3 })
+  })
+  it('keeps the place of a Mic without words', () => {
+    expect(said({ mic: 3 }, { mic: 3 }, [{ ...words[0], speaker: 'speaker_1' }])).toEqual({ mic: 3 })
   })
 })
 
