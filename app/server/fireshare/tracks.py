@@ -7,7 +7,7 @@ the only default one. Every other file is a Clip without Tracks, whatever stream
 About a file, for ffmpeg commands:
 - `sound_args(path)`: the options that pick the Mix, or one Track with `track=`.
 - `copy_args(path)`: the options that make a stream copy keep the Mix and all Tracks.
-- `file_has_tracks(path)`.
+- `file_has_tracks(path)`, `levels(path, track)` (how loud a Track is, moment by moment).
 
 About a Clip:
 - `has_tracks(video)`, `clip_tracks(video)` (what Clip Context and the Clip's details list),
@@ -36,6 +36,10 @@ _STREAM_NAMES = ['Mix', 'Game', 'Mic', 'Voice', 'Other']
 # The peaks are stored and not the marks, so a change counts at once, also for measured Clips.
 SILENCE_DBFS = -60.0
 _NO_SOUND = -91.0  # what ffmpeg's volumedetect says of digital silence
+LEVEL_STEP_S = 0.05  # how finely `levels` looks
+# Audio filter: the sound starts at the file's second 0 and has no holes. Without it ffmpeg leaves
+# out the silence before a Track that starts late, and everything on it moves forward.
+ON_THE_CLIPS_TIME = 'aresample=async=1:first_pts=0'
 
 _THREAD = 'track-peaks'
 _RETRY_S = 600  # before the background measures a Clip again that failed
@@ -108,6 +112,21 @@ def sound_args(path, track=MIX, video=False):
         return []
     stream = (MIX, *TRACKS).index(track)
     return [*(['-map', '0:V:0'] if video else []), '-map', f'0:a:{stream}']
+
+
+def levels(path, track):
+    """{'step': seconds, 'peaks': [the Track's peak in dBFS in each step from the file's second 0 on]}.
+    The list ends where the Track does."""
+    rate = 48000
+    meter = (f'{ON_THE_CLIPS_TIME},aresample={rate},asetnsamples=n={round(rate * LEVEL_STEP_S)}:p=0,'
+             'astats=metadata=1:reset=1:measure_perchannel=none:measure_overall=Peak_level,'
+             'ametadata=mode=print:key=lavfi.astats.Overall.Peak_level:file=-')
+    proc = subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-i', str(path), *sound_args(path, track),
+                           '-af', meter, '-f', 'null', '-'], capture_output=True, text=True, timeout=1800)
+    if proc.returncode != 0:
+        raise RuntimeError(f'ffmpeg could not measure the {track} Track: {proc.stderr[-300:]}')
+    return {'step': LEVEL_STEP_S, 'peaks': [max(_NO_SOUND, round(float(peak), 1))
+                                            for peak in re.findall(r'Peak_level=(\S+)', proc.stdout)]}
 
 
 # --- Clips -------------------------------------------------------------------------------

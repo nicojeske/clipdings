@@ -16,19 +16,24 @@ def steps_section(video):
 
 def _warning(row):
     """What a done step had to leave out, or None."""
-    if row.step == 'scribe' and row.status == DONE and (row.output or {}).get('scribe_error'):
-        return f"No laughter and no unsure words: {row.output['scribe_error']}"
+    out = (row.output or {}) if row.step == 'scribe' and row.status == DONE else {}
+    if out.get('scribe_error'):
+        return f"No laughter and no unsure words: {out['scribe_error']}"
+    if out.get('scribe_errors'):
+        return 'No laughter and no unsure words ' + '; '.join(
+            f'on the {track.title()} Track: {error}' for track, error in out['scribe_errors'].items())
     return None
 
 
 def transcript_section(video):
     """The effective Transcript (the Correction if there is one, else the transcribed one); each Speaker
     is confirmed, suggested or anonymous. A word the transcription was unsure about, and nobody has
-    touched since, carries `unsure: true`. `correction` is the Correction's
-    {id, revision, created_at, saved_by, saved_at}, or None."""
+    touched since, carries `unsure: true`. `made_from` is `tracks` (`mic` is then the Recorder's
+    microphone) or `mix`. `correction` is the Correction's {id, revision, created_at, saved_by,
+    saved_at}, or None."""
     from ..corrections.service import effective_transcript, get, meta
     from ..speakers.service import speaker_views
-    from .steps.scribe import is_unsure
+    from .steps.scribe import is_unsure, made_from_tracks
     # Read first and kept: the session then hands the same row to the reads below, so the
     # words never come with the revision of a save made in between.
     correction = get(video.video_id)
@@ -36,6 +41,7 @@ def transcript_section(video):
     if out is None:
         return {}
     return {'language': out.get('language'),
+            'made_from': 'tracks' if made_from_tracks(out) else 'mix',
             'speakers': speaker_views(video, out['speakers']),
             'turns': out['turns'],
             'words': [{**w, 'unsure': True} if is_unsure(w) else w for w in out['words']],
@@ -63,7 +69,8 @@ def audio_cues_section(video):
                       'direction': j['direction'], 'delta_lu': j['delta_lu']}
                      for j in (r.output or {}).get('jumps', [])]
         elif r.step == 'scribe':
-            cues += [{'t': e['start'], 'end': e['end'], 'source': 'scribe', 'kind': 'laughter'}
+            cues += [{'t': e['start'], 'end': e['end'], 'source': 'scribe', 'kind': 'laughter',
+                      **({'track': e['track']} if 'track' in e else {})}
                      for e in (r.output or {}).get('laughter', [])]
         elif r.step == 'gemini':
             cues += [{'t': c['t'], 'source': 'gemini', 'kind': c['kind'], 'desc': c.get('desc', '')}

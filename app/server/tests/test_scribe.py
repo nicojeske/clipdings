@@ -328,6 +328,9 @@ def test_requests_keep_no_data_and_do_not_mask_swearing(tmp_path, monkeypatch):
     for model in (scribe.MAI, scribe.SCRIBE):
         scribe.OpenRouterClient().transcribe(model, audio, ["Kasten"])
     mai, other = (kw["json"] for _, kw in sent)
+    for model, body in ((scribe.MAI, mai), (scribe.SCRIBE, other)):  # the Mic: one Speaker, else the same
+        scribe.OpenRouterClient().transcribe(model, audio, ["Kasten"], diarize=False)
+        assert sent.pop()[1]["json"] == {**body, "diarize": False}
     assert mai["provider"] == {"only": ["azure"], "data_collection": "deny", "zdr": True,
                                "options": {"azure": {"profanityFilterMode": "None"}}}
     assert other["provider"]["only"] == ["elevenlabs"] and other["provider"]["zdr"] is True

@@ -80,9 +80,10 @@ def _labels(correction):
 
 def effective_transcript(video_id):
     """The Transcript of a Clip, in the shape of the scribe step's output ({language,
-    speakers, turns, words, laughter}): the Correction's words if one exists, whatever the
-    scribe step's status, else the done scribe output; None when there is neither. Turns
-    are rebuilt from the words; language and laughter always follow the scribe step."""
+    speakers, turns, words, laughter, made_from}): the Correction's words if one exists, whatever
+    the scribe step's status, else the done scribe output; None when there is neither. Turns are
+    rebuilt from the words; language, laughter and what it was made from (`made_from_tracks`)
+    always follow the scribe step."""
     correction = get(video_id)
     row = EnrichmentStep.query.filter_by(video_id=video_id, step='scribe').first()
     out = (row.output or {}) if row else {}
@@ -90,7 +91,8 @@ def effective_transcript(video_id):
         return out if row is not None and row.status == DONE and 'words' in out else None
     words = sorted(correction.words, key=lambda w: w['start'])
     return {'language': out.get('language'), 'speakers': _labels(correction),
-            'turns': group_turns(words), 'words': words, 'laughter': out.get('laughter', [])}
+            'turns': group_turns(words), 'words': words, 'laughter': out.get('laughter', []),
+            'made_from': out.get('made_from')}
 
 
 def _number(v):
