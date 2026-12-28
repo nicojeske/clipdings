@@ -21,6 +21,8 @@ _spec.loader.exec_module(_server)
 app = _server.app
 admin_client = _server.admin_client
 make_clip = _server.make_clip
+make_tracks_clip = _server.make_tracks_clip
+no_measuring_left = _server.no_measuring_left
 in_process_scan = _server.in_process_scan
 
 

@@ -6,7 +6,7 @@ an entry. Builders must work for a Clip with no Enrichment at all.
 
 Time convention: stored times are naive datetimes and are read as UTC.
 """
-from .. import compilation, source_note
+from .. import compilation, source_note, tracks
 from ..clock import as_utc, iso
 from ..group_lore import service as group_lore
 from ..models import VideoGameLink, VideoTagLink
@@ -43,6 +43,7 @@ def clip_section(video):
         'duration': info.duration if info else None,
         'start_time': info.start_time if info else None,
         'end_time': info.end_time if info else None,
+        'tracks': tracks.clip_tracks(video),
     }
 
 

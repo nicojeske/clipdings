@@ -1,0 +1,248 @@
+"""The Tracks of a Clip: which file has them, which of its audio streams is which, which are silent.
+
+Fork-only module and the only place that knows the rule (ADR 0003): a file has Tracks when it holds
+exactly five AAC audio streams named Mix, Game, Mic, Voice and Other in this order, with the Mix as
+the only default one. Every other file is a Clip without Tracks, whatever streams it has.
+
+About a file, for ffmpeg commands:
+- `sound_args(path)`: the options that pick the Mix, or one Track with `track=`.
+- `copy_args(path)`: the options that make a stream copy keep the Mix and all Tracks.
+- `file_has_tracks(path)`.
+
+About a Clip:
+- `has_tracks(video)`, `clip_tracks(video)` (what Clip Context and the Clip's details list),
+  `silent_tracks(video)` (measured now if it isn't yet), `track_files_source(video)`.
+"""
+import json
+import re
+import subprocess
+import threading
+import time
+from functools import lru_cache
+from pathlib import Path
+
+import sqlalchemy as sa
+from flask import current_app
+from sqlalchemy.dialects.sqlite import insert
+
+from . import db, logger, util
+from .models import Video
+
+MIX = 'mix'
+TRACKS = ('game', 'mic', 'voice', 'other')  # in the file's order, after the Mix
+_STREAM_NAMES = ['Mix', 'Game', 'Mic', 'Voice', 'Other']
+
+# A Track is silent when it never gets louder than this. A guess: no recording to measure existed.
+# The peaks are stored and not the marks, so a change counts at once, also for measured Clips.
+SILENCE_DBFS = -60.0
+_NO_SOUND = -91.0  # what ffmpeg's volumedetect says of digital silence
+
+_THREAD = 'track-peaks'
+_RETRY_S = 600  # before the background measures a Clip again that failed
+
+
+class TrackPeaks(db.Model):
+    """The loudest sample of each Track over the whole original file, in dBFS."""
+    __tablename__ = 'track_peaks'
+
+    video_id = db.Column(db.String(32), primary_key=True)
+    game = db.Column(db.Float, nullable=False)
+    mic = db.Column(db.Float, nullable=False)
+    voice = db.Column(db.Float, nullable=False)
+    other = db.Column(db.Float, nullable=False)
+
+    def silent(self):
+        return {name: getattr(self, name) < SILENCE_DBFS for name in TRACKS}
+
+
+def _follow_the_contract(streams):
+    """Whether these ffprobe streams, as the scan stores them, are those of a file with Tracks."""
+    audio = [s for s in streams or [] if s.get('codec_type') == 'audio']
+    return ([(s.get('tags') or {}).get('handler_name') for s in audio] == _STREAM_NAMES
+            and all(s.get('codec_name') == 'aac' for s in audio)
+            and [(s.get('disposition') or {}).get('default') for s in audio] == [1, 0, 0, 0, 0])
+
+
+# --- files -------------------------------------------------------------------------------
+
+def file_has_tracks(path):
+    """Whether this very file has Tracks. A trimmed Clip's file may have lost them."""
+    try:
+        return _read(path)
+    except RuntimeError:
+        return False
+
+
+def _read(path):
+    """`file_has_tracks`, but a RuntimeError when the file can't be read."""
+    try:
+        stat = Path(path).stat()
+    except OSError as e:
+        raise RuntimeError(f'cannot read {path}: {e}') from e
+    return _probe(str(path), stat.st_ino, stat.st_size, stat.st_mtime_ns)
+
+
+@lru_cache(maxsize=1024)
+def _probe(path, *_version):
+    streams = util.get_media_info(path)
+    if streams is None:  # raised, so that it isn't kept as the answer
+        raise RuntimeError(f'ffprobe could not read {path}')
+    return _follow_the_contract(streams)
+
+
+def copy_args(path):
+    """ffmpeg output options with which a stream copy of the file keeps the Mix and all Tracks,
+    with names and default mark; none for any other file, where ffmpeg goes on choosing itself."""
+    return ['-map', '0:V:0', '-map', '0:a'] if file_has_tracks(path) else []
+
+
+def sound_args(path, track=MIX, video=False):
+    """ffmpeg output options that pick the sound to take from the file (its only input): the Mix,
+    or one of TRACKS. `video`: the picture is wanted too.
+
+    The Mix of a file without Tracks needs no option: ffmpeg goes on choosing itself. Asking such
+    a file for a Track is a ValueError."""
+    if not file_has_tracks(path):
+        if track != MIX:
+            raise ValueError(f'{Path(path).name} has no {track} Track')
+        return []
+    stream = (MIX, *TRACKS).index(track)
+    return [*(['-map', '0:V:0'] if video else []), '-map', f'0:a:{stream}']
+
+
+# --- Clips -------------------------------------------------------------------------------
+
+def _original(video):
+    return Path(current_app.config['PROCESSED_DIRECTORY']) / 'video_links' / f'{video.video_id}{video.extension}'
+
+
+def has_tracks(video):
+    """Whether the Clip's original file has Tracks. A trim never changes the answer."""
+    try:
+        return _original_has_tracks(video)
+    except RuntimeError:
+        return False
+
+
+def _original_has_tracks(video):
+    stored = video.info.info if video.info else None
+    if stored:
+        return _follow_the_contract(json.loads(stored))
+    # The Enrichment worker can get here before the scan has stored the streams.
+    return _read(_original(video))
+
+
+def clip_tracks(video):
+    """[{name, silent}] of the Clip's four Tracks in the file's order; [] for a Clip without Tracks.
+    `silent` is None until it is measured; reading a Clip where it isn't starts that in the background."""
+    if not has_tracks(video):
+        return []
+    peaks = db.session.get(TrackPeaks, video.video_id)
+    if peaks is None:
+        _measure_soon(video.video_id)
+    silent = peaks.silent() if peaks else {}
+    return [{'name': name, 'silent': silent.get(name)} for name in TRACKS]
+
+
+def silent_tracks(video):
+    """{track: whether it is silent} of the Clip's four Tracks; {} for a Clip without Tracks. For
+    work that depends on it: measures now if nobody has yet, which commits the session, and raises
+    RuntimeError when the file can't be read, instead of taking the Clip for one without Tracks."""
+    if not _original_has_tracks(video):
+        return {}
+    video_id = video.video_id
+    peaks = db.session.get(TrackPeaks, video_id)
+    if peaks is None:
+        peaks = TrackPeaks(video_id=video_id, **_measure(_original(video)))
+        _store(peaks)
+    return peaks.silent()
+
+
+def track_files_source(video):
+    """The file to cut the Clip's Track files from: the one that plays as "Source", which is the
+    crop of a trimmed Clip, else the original. None when no Track files can be made: the Clip has
+    no Tracks, its crop holds only the Mix (it was trimmed by an older Fireshare), or a trim is set
+    and its crop isn't finished. Never the uncut original of a trimmed Clip."""
+    if not has_tracks(video):
+        return None
+    info, path = video.info, _original(video)
+    crop = (Path(current_app.config['PROCESSED_DIRECTORY']) / 'derived' / video.video_id
+            / f'{video.video_id}-cropped.mp4')
+    # Any sign of a trim counts: `has_crop` comes only once the crop is cut, and a crop that
+    # nobody wants any more can be left behind without it.
+    if crop.exists() or (info and (info.has_crop or info.start_time is not None or info.end_time is not None)):
+        if not (info and info.has_crop):
+            return None
+        path = crop
+    return path if file_has_tracks(path) else None
+
+
+def forget(video_id):
+    """Stage the deletion of a Clip's silent marks; the caller commits."""
+    TrackPeaks.query.filter_by(video_id=video_id).delete()
+
+
+# --- measuring ---------------------------------------------------------------------------
+
+def _measure(path):
+    """{track: peak in dBFS} over a whole file with Tracks."""
+    graph = ';'.join(f'[0:a:{i}]volumedetect[{name}]' for i, name in enumerate(TRACKS, 1))
+    outputs = [arg for name in TRACKS for arg in ('-map', f'[{name}]', '-f', 'null', '-')]
+    proc = subprocess.run(['ffmpeg', '-nostdin', '-nostats', '-hide_banner', '-i', str(path),
+                           '-filter_complex', graph, *outputs], capture_output=True, text=True, timeout=1800)
+    if proc.returncode != 0:
+        raise RuntimeError(f'ffmpeg could not measure the Tracks: {proc.stderr[-300:]}')
+    peaks = dict.fromkeys(TRACKS, _NO_SOUND)  # a Track without a single sample has no line
+    for i, peak in re.findall(r'Parsed_volumedetect_(\d+) .*?max_volume: (-?[\d.]+) dB', proc.stderr):
+        name = TRACKS[int(i)]
+        peaks[name] = max(float(peak), peaks[name])
+    return peaks
+
+
+def _store(peaks):
+    """Keep a Clip's peaks, unless it was deleted while they were measured or somebody was faster."""
+    columns = ('video_id', *TRACKS)
+    values = sa.select(*(sa.literal(getattr(peaks, c)) for c in columns)).where(
+        sa.exists().where(Video.video_id == peaks.video_id))
+    db.session.execute(insert(TrackPeaks).from_select(columns, values).on_conflict_do_nothing())
+    db.session.commit()
+
+
+_lock = threading.Lock()
+_waiting = []  # video ids; the first one is being measured
+_failed = {}   # video id -> when, on the monotonic clock
+
+
+def _measure_soon(video_id):
+    """Measure a Clip on this process's one measuring thread."""
+    app = current_app._get_current_object()
+    with _lock:
+        if video_id in _waiting or time.monotonic() - _failed.get(video_id, float('-inf')) < _RETRY_S:
+            return
+        _waiting.append(video_id)
+        if len(_waiting) > 1:
+            return
+        try:
+            threading.Thread(target=_work, args=(app,), daemon=True, name=_THREAD).start()
+        except RuntimeError:  # the process is ending
+            _waiting.clear()
+
+
+def _work(app):
+    while True:
+        video_id, failed = _waiting[0], False
+        try:
+            with app.app_context():
+                video = Video.query.filter_by(video_id=video_id).first()
+                if video is not None:
+                    silent_tracks(video)
+        except Exception as e:
+            failed = True
+            logger.warning(f'Could not find out which Tracks of {video_id} are silent: {e}')
+        with _lock:
+            _waiting.pop(0)
+            _failed.pop(video_id, None)
+            if failed:
+                _failed[video_id] = time.monotonic()
+            if not _waiting:
+                return

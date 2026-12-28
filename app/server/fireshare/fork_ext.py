@@ -1,6 +1,7 @@
 """Fork extension hooks: the only place upstream files call into fork-only code.
 
 - `register(app, init_schedule)`: blueprints, models and the Enrichment worker (create_app).
+- `on_clip_scanned(video)`: the streams of a new Clip's file are stored (`cli.sync_metadata`).
 - `on_clip_deleted(video_id)`: stage the deletion of every fork row and file tied to a Clip
   (`api.helpers.delete_video_files`). It never commits; the caller's own commit covers it.
 - `on_clips_reset()`: the same for every Clip at once (admin "reset database").
@@ -36,14 +37,25 @@ def register(app, init_schedule=False):
             start_worker(app)
 
 
+def on_clip_scanned(video):
+    from . import tracks
+    video_id = video.video_id
+    try:
+        tracks.silent_tracks(video)
+    except Exception as e:  # tried again when the Clip's Tracks are first needed
+        db.session.rollback()
+        logger.warning(f"Could not find out which Tracks of {video_id} are silent: {e}")
+
+
 def on_clip_deleted(video_id):
-    from . import compilation, source_note
+    from . import compilation, source_note, tracks
     from .enrichment import cleanup
     from .group_lore import service as lore, suggestions as lore_suggestions
     try:
         cleanup.delete_for_video(video_id)
         source_note.forget(video_id)
         compilation.forget(video_id)
+        tracks.forget(video_id)
         lore.forget_clip(video_id)
         lore_suggestions.forget_clip(video_id)
     except Exception as e:
