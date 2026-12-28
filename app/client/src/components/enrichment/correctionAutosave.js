@@ -2,15 +2,18 @@
 // Correction it extends and at which revision (null and null start one). One save is in flight
 // at a time, so the next save is based on what the last one returned.
 //
-// `correction` is the {id, revision} the editor loaded, or null.
+// `correction` is the {id, revision} the editor loaded, or null. `transcription` is the one of the Clip
+// Context it loaded, null without a Transcript; the save that starts a Correction states it.
 // send(body) -> Promise of the Correction's meta {id, revision, ...}; it rejects with the axios
 // error. Two refusals (409) stop the saver for good, dropping a waiting edit:
 //   correction_reset      the Correction no longer exists (reverted, or replaced) -> onReset()
-//   correction_outdated   somebody stored something since -> onOutdated({saved_by, saved_at, ...})
+//   correction_outdated   somebody stored something since -> onOutdated({code, saved_by, saved_at, ...})
+//   transcript_outdated   the Clip was transcribed again since -> onOutdated({code, ...})
 import { personName, whenText } from './clipContextFormat'
 
 export const RESET_CODE = 'correction_reset'
 export const OUTDATED_CODE = 'correction_outdated'
+export const TRANSCRIPT_OUTDATED_CODE = 'transcript_outdated'
 
 // Who changed the Clip, from an outdated refusal's body: {name, when}, or null when the last save
 // was the signed-in account's own (`by_you`) and nobody else is known. A notice never names the
@@ -25,6 +28,8 @@ const changedBy = ({ saved_by, saved_at, by_you }, other) => {
 
 // What the editor says after an outdated refusal.
 export const outdatedNotice = (theirs, other, outcome = 'your last edit was not saved') => {
+  if (theirs.code === TRANSCRIPT_OUTDATED_CODE)
+    return `This clip was transcribed again since you loaded it. The editor loaded the new transcript; ${outcome}.`
   const who = changedBy(theirs, other)
   const what = who ? `${who.name} changed this clip${who.when}` : 'This clip was changed since you loaded it'
   return `${what}. The editor loaded ${theirs.by_you ? 'the current' : 'that'} version; ${outcome}.`
@@ -35,6 +40,7 @@ export const outdatedNotice = (theirs, other, outcome = 'your last edit was not 
 export const lostEditNotice = (title, failure, other) => {
   let why = failure.error
   if (failure.code === RESET_CODE) why = 'its correction was reset.'
+  if (failure.code === TRANSCRIPT_OUTDATED_CODE) why = 'the clip was transcribed again since you loaded it.'
   if (failure.code === OUTDATED_CODE) {
     const who = changedBy(failure, other)
     why = who ? `${who.name} changed the clip${who.when}.` : 'the clip was changed since you loaded it.'
@@ -45,7 +51,7 @@ export const lostEditNotice = (title, failure, other) => {
 const refusalMessage = (err) => (err && err.response && err.response.data && err.response.data.error) || 'Could not save the correction.'
 
 // status: idle | pending (an edit waits for the debounce) | saving | saved | error | reset | outdated
-export const createAutosaver = ({ send, correction = null, delay = 1500, onChange = () => {}, onReset = () => {}, onOutdated = () => {} }) => {
+export const createAutosaver = ({ send, correction = null, transcription, delay = 1500, onChange = () => {}, onReset = () => {}, onOutdated = () => {} }) => {
   let id = correction ? correction.id : null
   let revision = correction ? correction.revision : null
   let waiting = null // newest body not yet sent
@@ -71,7 +77,7 @@ export const createAutosaver = ({ send, correction = null, delay = 1500, onChang
     if (timer) clearTimeout(timer)
     timer = null
     if (inFlight || !waiting || stopped()) return
-    const body = { extends: id, revision, ...waiting }
+    const body = { extends: id, revision, ...(id === null && transcription !== undefined && { transcription }), ...waiting }
     waiting = null
     inFlight = true
     set({ status: 'saving', error: null })
@@ -93,7 +99,7 @@ export const createAutosaver = ({ send, correction = null, delay = 1500, onChang
           waiting = null
           set({ status: 'reset', error: refusalMessage(err) })
           onReset()
-        } else if (data.code === OUTDATED_CODE) {
+        } else if (data.code === OUTDATED_CODE || data.code === TRANSCRIPT_OUTDATED_CODE) {
           waiting = null
           set({ status: 'outdated', error: refusalMessage(err) })
           onOutdated(data)

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createAutosaver, lostEditNotice, OUTDATED_CODE, outdatedNotice, RESET_CODE } from './correctionAutosave'
+import { createAutosaver, lostEditNotice, OUTDATED_CODE, outdatedNotice, RESET_CODE, TRANSCRIPT_OUTDATED_CODE } from './correctionAutosave'
 
 const body = (n) => ({ words: [{ text: `v${n}`, start: 0, end: 1, speaker: 'speaker_0' }], persons: {} })
 const refusal = (status, data) => Object.assign(new Error('refused'), { response: { status, data } })
@@ -91,6 +91,33 @@ describe('createAutosaver', () => {
     expect(calls).toHaveLength(1)
   })
 
+  it('says which transcription a new Correction is based on, and stops when there is a newer one', async () => {
+    const { send, calls } = fakeServer()
+    const onOutdated = vi.fn()
+    const saver = createAutosaver({ send, transcription: 'a1', delay: 10, onOutdated })
+    saver.edit(body(1))
+    await vi.advanceTimersByTimeAsync(10)
+    expect(calls[0].body).toEqual({ extends: null, revision: null, transcription: 'a1', ...body(1) })
+    const refused = { error: 'Transcribed again.', code: TRANSCRIPT_OUTDATED_CODE }
+    calls[0].reject(refusal(409, refused))
+    await vi.advanceTimersByTimeAsync(50)
+    expect(onOutdated.mock.calls).toEqual([[refused]])
+    expect(saver.state().status).toBe('outdated')
+  })
+
+  it('says nothing about the transcription once there is a Correction', async () => {
+    const { send, calls } = fakeServer()
+    const saver = createAutosaver({ send, transcription: null, delay: 10 })
+    saver.edit(body(1))
+    await vi.advanceTimersByTimeAsync(10)
+    expect(calls[0].body.transcription).toBeNull()
+    calls[0].resolve({ id: 'c1', revision: 1 })
+    saver.edit(body(2))
+    await vi.advanceTimersByTimeAsync(50)
+    expect(calls[1].body).toEqual({ extends: 'c1', revision: 1, ...body(2) })
+    expect('transcription' in calls[1].body).toBe(false)
+  })
+
   it("shows Fireshare's refusal for missing rights, and saves again on the next edit", async () => {
     const { send, calls } = fakeServer()
     const saver = createAutosaver({ send, delay: 10 })
@@ -175,6 +202,12 @@ describe('lostEditNotice', () => {
 
   it('says when the correction was reset', () => {
     expect(lostEditNotice('Ambush', { code: RESET_CODE })).toContain('its correction was reset')
+  })
+
+  it('says when the clip was transcribed again', () => {
+    const refused = { error: 'Transcribed again.', code: TRANSCRIPT_OUTDATED_CODE }
+    expect(lostEditNotice('Ambush', refused)).toBe('Your last edit to "Ambush" was not saved: the clip was transcribed again since you loaded it.')
+    expect(outdatedNotice(refused)).toBe('This clip was transcribed again since you loaded it. The editor loaded the new transcript; your last edit was not saved.')
   })
 
   it('passes on any other failure', () => {
