@@ -48,7 +48,7 @@ def on_clip_scanned(video):
 
 
 def on_clip_deleted(video_id):
-    from . import compilation, source_note, tracks
+    from . import compilation, persons, source_note, tracks
     from .enrichment import cleanup
     from .group_lore import service as lore, suggestions as lore_suggestions
     try:
@@ -56,6 +56,7 @@ def on_clip_deleted(video_id):
         source_note.forget(video_id)
         compilation.forget(video_id)
         tracks.forget(video_id)
+        persons.forget_upload_recorder(video_id)
         lore.forget_clip(video_id)
         lore_suggestions.forget_clip(video_id)
     except Exception as e:
