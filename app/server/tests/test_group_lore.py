@@ -95,7 +95,7 @@ def test_a_renamed_person_is_renamed_in_the_note_but_not_in_explanations(admin_c
     assert lore["entries"][0]["persons"] == [{"id": ana["id"], "name": "Anna"}]
 
 
-@pytest.mark.parametrize("version", ["0.1.0", "0.2.0", "0.3.0"])
+@pytest.mark.parametrize("version", ["0.1.0", "0.2.0", "0.3.0", "0.4.0"])
 def test_the_library_token_reads_the_lore_with_every_client(admin_client, client, mint, add_lore, version):
     entry = add_lore("word", "Flunk", spellings=["Flunk"])
     lore = read(client, headers={**bearer(mint()["secret"]), "X-Fireshare-Client-Version": version})

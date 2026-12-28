@@ -43,6 +43,8 @@ import {
   VolumeLowIcon,
   VolumeOffIcon,
 } from './VideoSkinIcons'
+import useTrackSound from './useTrackSound'
+import VolumeDesk from './VolumeDesk'
 
 const SEEK_TIME = 10
 
@@ -221,8 +223,47 @@ function QualitySelector({ sources, currentSourceIndex, onSelect }) {
   )
 }
 
+/* ── Volume ─────────────────────────────────────────────────────────── */
+function VolumeControl({ clipTracks }) {
+  const sound = useTrackSound(clipTracks)
+  if (sound) return <VolumeDesk sound={sound} />
+  return (
+    <Popover.Root openOnHover delay={200} closeDelay={100} side="top">
+      <Popover.Trigger
+        render={
+          <MuteButton
+            render={(props) => (
+              <Button {...props} className="media-button--icon media-button--mute">
+                <VolumeOffIcon className="media-icon media-icon--volume-off" />
+                <VolumeLowIcon className="media-icon media-icon--volume-low" />
+                <VolumeHighIcon className="media-icon media-icon--volume-high" />
+              </Button>
+            )}
+          />
+        }
+      />
+      <Popover.Popup className="media-surface media-popover media-popover--volume">
+        <VolumeSlider.Root className="media-slider" orientation="vertical" thumbAlignment="edge">
+          <Slider.Track className="media-slider__track">
+            <Slider.Fill className="media-slider__fill" />
+          </Slider.Track>
+          <Slider.Thumb className="media-slider__thumb media-slider__thumb--persistent" />
+        </VolumeSlider.Root>
+      </Popover.Popup>
+    </Popover.Root>
+  )
+}
+
 /* ── The custom skin ────────────────────────────────────────────────── */
-function CustomVideoSkin({ children, className, sources, currentSourceIndex, onQualitySelect, ...rest }) {
+function CustomVideoSkin({
+  children,
+  className,
+  sources,
+  currentSourceIndex,
+  onQualitySelect,
+  clipTracks,
+  ...rest
+}) {
   return (
     <Container className={`media-default-skin media-default-skin--video${className ? ` ${className}` : ''}`} {...rest}>
       {/* Caller-provided children (e.g. <Video>, <Poster>) */}
@@ -330,30 +371,8 @@ function CustomVideoSkin({ children, className, sources, currentSourceIndex, onQ
             <Tooltip.Popup className="media-surface media-tooltip">Toggle playback rate</Tooltip.Popup>
           </Tooltip.Root>
 
-          {/* Volume (mute button + popover slider) */}
-          <Popover.Root openOnHover delay={200} closeDelay={100} side="top">
-            <Popover.Trigger
-              render={
-                <MuteButton
-                  render={(props) => (
-                    <Button {...props} className="media-button--icon media-button--mute">
-                      <VolumeOffIcon className="media-icon media-icon--volume-off" />
-                      <VolumeLowIcon className="media-icon media-icon--volume-low" />
-                      <VolumeHighIcon className="media-icon media-icon--volume-high" />
-                    </Button>
-                  )}
-                />
-              }
-            />
-            <Popover.Popup className="media-surface media-popover media-popover--volume">
-              <VolumeSlider.Root className="media-slider" orientation="vertical" thumbAlignment="edge">
-                <Slider.Track className="media-slider__track">
-                  <Slider.Fill className="media-slider__fill" />
-                </Slider.Track>
-                <Slider.Thumb className="media-slider__thumb media-slider__thumb--persistent" />
-              </VolumeSlider.Root>
-            </Popover.Popup>
-          </Popover.Root>
+          {/* Volume (mute button + popover slider, or the desk of a Clip with Tracks) */}
+          <VolumeControl clipTracks={clipTracks} />
 
           {/* ★ Quality selector ★ */}
           <QualitySelector sources={sources} currentSourceIndex={currentSourceIndex} onSelect={onQualitySelect} />

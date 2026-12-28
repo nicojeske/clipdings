@@ -6,7 +6,7 @@ import os
 import sys
 
 from . import commands
-from .fetch import cache_prune, fetch
+from .fetch import TRACKS, cache_prune, fetch, fetch_tracks
 from .config import ENV_TOKEN, ENV_URL
 from .errors import FireshareLibError
 
@@ -26,7 +26,12 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("fetch", help="download Clips into the cache; prints path and trim offset")
     s.add_argument("ids", nargs="+")
     s.add_argument("--copy", choices=["preview", "source"], default="preview")
-    s = sub.add_parser("cache", help="manage the video cache")
+    s = sub.add_parser("fetch-tracks", help="download the sound of the Clips' Tracks into the cache, one .m4a per "
+                       "Track, silent ones too; prints path and trim offset")
+    s.add_argument("ids", nargs="+")
+    s.add_argument("--track", dest="tracks", action="append", choices=TRACKS,
+                   help="only this Track; can be given several times (default: all four)")
+    s = sub.add_parser("cache", help="manage the cache of videos and Track files")
     s.add_argument("action", choices=["prune"])
     return p
 
@@ -45,6 +50,8 @@ def run(args):
         return commands.lore()
     if args.command == "fetch":
         return fetch(args.ids, copy=args.copy)
+    if args.command == "fetch-tracks":
+        return fetch_tracks(args.ids, tracks=args.tracks)
     if args.command == "cache":
         return cache_prune()
     raise AssertionError(args.command)

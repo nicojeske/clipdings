@@ -1,11 +1,12 @@
 import React from 'react'
 import { Box, Button, Menu, MenuItem, Typography } from '@mui/material'
+import { unnamedMic } from './speakerLabel'
 
-// Display text for a Speaker: confirmed name, suggested name with score, or Anonymous.
+// Display text for a Speaker: confirmed name, suggested name with score, or Anonymous (the Mic: Recorder).
 export const describeSpeaker = (s) => {
   if (s.status === 'confirmed') return s.name
   if (s.status === 'suggested') return `${s.name}? (${Math.round(s.score * 100)}%)`
-  return 'Anonymous'
+  return unnamedMic(s.label) || 'Anonymous'
 }
 
 // Shared Speaker control, used by the Details tab (and reusable by the Transcript tab).

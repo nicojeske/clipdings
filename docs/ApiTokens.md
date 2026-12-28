@@ -79,6 +79,7 @@ extension — `mp4`, `m4v`, `mov`, `webm` for video; `jpg`, `jpeg`, `png`, `webp
 | `recordedAt` | no | When the clip was really recorded, as an ISO-8601 time with a UTC offset. Overrides every other date. Videos only. |
 | `kind`, `reason`, `quote` | no | The Source Note: what the uploading tool says about the clip. Videos only. |
 | `uses` | no | Comma-separated video ids of the clips a Highlight Compilation was cut from. Only read with `kind=highlight_compilation`; an unknown id is a 400. |
+| `recorder_id` | no | Id of the Person whose microphone is on the clip's Mic Track; see [Who was recording](#who-was-recording). |
 
 The token goes in a header, never a query string — a URL ends up in proxy access
 logs and shell history. `X-Fireshare-Token: <token>` works as an alternative to
@@ -112,6 +113,24 @@ doesn't carry it.
 scanning it in the background, exactly as it does for a browser upload. The item
 appears in the library once that finishes.
 
+### Who was recording
+
+`recorder_id` says who is on the Mic of a clip that comes with separate Tracks
+(Mix, Game, Mic, Voice, Other). That Person becomes the clip's Recorder, also
+when the upload goes through a shared account. Get the ids from `persons` in the
+[upload options](#persons).
+
+| `recorder_id` | What happens |
+| --- | --- |
+| a Person's id | That Person is the Recorder. If they are deleted later, the Recorder is unknown. |
+| missing or empty | The Recorder is the Person linked to the uploading account, also when that link is made later. Without a link it is unknown. |
+| a number that is no Person's id | The upload is accepted and the field is treated as missing. |
+| anything else | `400`, and nothing is stored. On a chunked upload the parts already sent are deleted too. |
+
+The field is ignored for images and for clips without Tracks: there the Recorder
+is always the Person linked to the uploading account. It adds no tag to the clip.
+A Fireshare older than this field ignores it.
+
 ### Highlight Compilations
 
 A video uploaded with `kind=highlight_compilation` is a Highlight Compilation: it
@@ -129,7 +148,7 @@ Deleting the compilation removes those entries.
 | Status | Meaning |
 | --- | --- |
 | `201` | Stored; scanning has started. |
-| `400` | No file, unsupported extension, an unknown game name, or an unknown clip in `uses`. |
+| `400` | No file, unsupported extension, an unknown game name, an unknown clip in `uses`, an invalid `recordedAt`, or a `recorder_id` that is no number. |
 | `401` | Missing, unknown, or revoked token. |
 | `409` | This video is already in the library; the body identifies the existing one. |
 | `413` | The file is over the demo-mode upload limit (demo instances only). |
@@ -175,7 +194,7 @@ and so lands in the default — leaves its part somewhere the completing request
 will not look. The set then never completes and the upload sits at `202` forever.
 
 `title`, `game_id`, `game`, `tag_ids`, `lastModified`, `recordedAt`, `kind`,
-`reason`, `quote` and `uses` are read from whichever request completes
+`reason`, `quote`, `uses` and `recorder_id` are read from whichever request completes
 the set. Since you cannot know in advance which one that is, send them on every
 chunk as well.
 
@@ -226,7 +245,7 @@ for c in chunk_*; do
 done
 ```
 
-## Listing folders, games and tags
+## Listing folders, games, tags and Persons
 
 To offer real choices rather than making a user type a folder name from memory:
 
@@ -247,6 +266,9 @@ curl https://fireshare.example.com/api/upload/token/options \
   ],
   "tags": [
     { "id": 7, "name": "Clutch", "color": "#FF5733" }
+  ],
+  "persons": [
+    { "id": 2, "name": "Alice" }
   ]
 }
 ```
@@ -279,6 +301,15 @@ earlier.
 
 An instance older than this field doesn't send `tags` at all, which is not the
 same as having no tags. Treat a missing key as "this Fireshare can't list tags".
+
+### Persons
+
+`persons` lists the Persons of the library, sorted by name. Send the id of the one
+who was recording as the upload's `recorder_id`. Every token that may upload sees
+all of them.
+
+An instance older than this field doesn't send `persons` at all. Treat a missing
+key as "this Fireshare can't be told who was recording".
 
 ### Folder rules
 
@@ -376,7 +407,7 @@ accepted on this list of routes, and on no other. Send it the same way (`Authori
 | `GET /api/clips/<id>/context` | the clip's Clip Context; `lore`, the Lore Entries that list the clip, is only in it when the token's owner is an admin |
 | `GET /api/clips/<id>/speakers` | `{speakers, persons}`: the speakers with Person suggestions, and the Persons to pick from |
 | `PUT /api/clips/<id>/speakers/<label>` | set a speaker's Person: `{"person_id": int \| null}`; the answer's `correction` is the correction it wrote into, or `null`; `previous_saved_by` is who had saved that one last, if not the token's owner, else `null` |
-| `PUT /api/clips/<id>/correction` | save a correction: `{"extends": id \| null, "revision": int \| null, "words": [...], "persons": {...}}`, see below |
+| `PUT /api/clips/<id>/correction` | save a correction: `{"extends": id \| null, "revision": int \| null, "transcription": string \| null, "words": [...], "persons": {...}}`, see below |
 | `DELETE /api/clips/<id>/correction` | revert to the automatic transcript (204), see below |
 | `PUT /api/clips/<id>/reviewed` | mark reviewed |
 | `DELETE /api/clips/<id>/reviewed` | unmark reviewed |
@@ -418,28 +449,48 @@ stored in the meantime:
 | Based on | Send |
 | --- | --- |
 | a correction | `"extends": "<its id>", "revision": <its revision>` |
-| the automatic transcript, no correction yet | `"extends": null, "revision": null` |
+| the automatic transcript, no correction yet | `"extends": null, "revision": null, "transcription": "<transcript.transcription>"` |
 
 A word is `{"text", "start", "end", "speaker"}`. Send back `logprob` and `unsure` as the Clip
 Context gave them, but only on words nobody has touched.
 
-Any other pairing is a `400`. A save can be refused with `409`, and then stores nothing:
+Any other pairing of `extends` and `revision` is a `400`. `transcription` names the automatic
+transcript your words are from. Take it from the Clip Context, and send `null` when that had no
+transcript. It is only read with `"extends": null`.
+
+A save can be refused with `409`, and then stores nothing:
 
 * `"code": "correction_outdated"`: somebody saved, named a speaker or started a
   correction since. The body also has the fields above for the correction as it is now, so
   `saved_by` (`null` if that account is gone) and `saved_at` say who and when. Read the Clip
   Context again and go on from there. `by_you` is `true` when the token's owner saved it
   last (from another PC, say): don't tell them that they changed it themselves.
+* `"code": "transcript_outdated"`: the clip was transcribed again since you loaded it, and its
+  words and speaker labels are others now. Read the Clip Context again.
 * `"code": "correction_reset"`: the correction in `extends` no longer exists. It was
   reverted, or replaced by another one.
 
-A save without the `revision` key is never refused as outdated; the last one wins.
+A save without the `revision` key is never refused as outdated; the last one wins. One without the
+`transcription` key is never refused as `transcript_outdated`: when the clip was transcribed again
+meanwhile, your words replace the new transcript. Fireshare then has to tell by the labels whether
+they are from the Tracks or from the Mix (`made_from`), and takes them for the Mix's in doubt, for
+example when nobody is `mic` any more. So send it.
 
 The save that starts a correction (`"extends": null`) doesn't erase names by leaving them
 out: a speaker with words that `persons` says nothing about keeps the Person it has by then,
 also one somebody gave after you loaded the clip. Send `null` for a name your user cleared.
 When the server took names over, the answer has `"kept_persons": {"speaker_0": 3}`. Add them to
 what you send from then on: later saves are whole, so a label left out there is unnamed.
+
+In a transcript with `"made_from": "tracks"` the speaker `mic` is everything on the Recorder's
+microphone. Its Person is the clip's Recorder, so naming it, by a save or by the speaker route,
+corrects the Recorder, and `null` makes the Recorder unknown. A revert undoes that, also when there
+is no correction; `chosen` in the speaker `mic` says whether there is such a naming to undo. Therefore:
+
+* Send `mic` in `persons` only when your user changed it, and `null` when they cleared it. Left
+  out, it keeps its Person in every save, also a later one.
+* Sending the Person it already has changes nothing.
+* Don't give the label `mic` to a speaker of your own.
 
 A revert can say what it is based on, so that it can't delete what somebody else stored in the
 meantime: `DELETE /api/clips/<id>/correction?extends=<id>&revision=<n>` (`revision=null` for

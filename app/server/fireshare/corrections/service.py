@@ -2,6 +2,8 @@
 
 All functions need an app context.
 """
+import hashlib
+import json
 import math
 
 from sqlalchemy import text
@@ -10,8 +12,9 @@ from .. import db
 from ..clock import iso, utcnow
 from ..enrichment.models import DONE, EnrichmentStep
 from ..enrichment.steps.scribe import group_turns
-from ..persons import Person
+from ..persons import Person, forget_recorder_choice
 from ..review import service as review
+from ..speakers import FROM_TRACKS, MIC_SPEAKER, made_from_tracks
 from . import Correction, new_id
 
 MAX_LABEL = 64  # the Speaker label column's length
@@ -32,7 +35,13 @@ class CorrectionOutdated(Exception):
         self.saved_by_id = saved_by_id
 
 
+class TranscriptOutdated(Exception):
+    """The save starts a Correction with the words of an older transcription: the Clip has been
+    transcribed again since they were loaded."""
+
+
 ANY_REVISION = object()  # a save that does not state the revision it is based on
+ANY_TRANSCRIPTION = object()  # one that does not state the transcription its words are from
 
 
 def lock_writes():
@@ -78,19 +87,55 @@ def _labels(correction):
     return sorted({w['speaker'] for w in correction.words} | set(correction.persons or {}))
 
 
+def _transcribed(video_id):
+    """(the scribe step's row, its output): None and {} before its first run. The output of the last run
+    is kept while the step is pending or running again."""
+    row = EnrichmentStep.query.filter_by(video_id=video_id, step='scribe').first()
+    return row, (row.output or {}) if row else {}
+
+
+def fingerprint(transcript):
+    """Names a transcribed Transcript by its words and what they were made from; None without words."""
+    if 'words' not in (transcript or {}):
+        return None
+    words = [[w['text'], w['start'], w['end'], w['speaker']] for w in transcript['words']]
+    return hashlib.sha256(json.dumps([transcript.get('made_from'), words]).encode()).hexdigest()[:16]
+
+
+def _is_what_was_loaded(transcription, row, out):
+    """Whether words loaded as `transcription` are those of the scribe step's last run. None: the Clip had no
+    Transcript to load, which is so before the first run and while the step runs again."""
+    if transcription is None:
+        return row is None or row.status != DONE or 'words' not in out
+    return transcription == fingerprint(out)
+
+
+def _made_from(out, words, persons):
+    """What the words of a save were made from that doesn't state it, when the Clip's transcribed
+    Transcript is `out`. By their Speakers, as the words themselves can be the same in both: only a
+    Transcript from the Tracks has a `mic`. If it is silent there, the friends' labels have to be known.
+    In doubt it is the Mix (None), where the labels promise nothing."""
+    if not made_from_tracks(out):
+        return None
+    labels = {w['speaker'] for w in words} | set(persons)
+    known = set(out['speakers'])
+    return FROM_TRACKS if MIC_SPEAKER in labels or (MIC_SPEAKER not in known and labels <= known) else None
+
+
 def effective_transcript(video_id):
     """The Transcript of a Clip, in the shape of the scribe step's output ({language,
-    speakers, turns, words, laughter}): the Correction's words if one exists, whatever the
-    scribe step's status, else the done scribe output; None when there is neither. Turns
-    are rebuilt from the words; language and laughter always follow the scribe step."""
+    speakers, turns, words, laughter, made_from}): the Correction's words if one exists, whatever
+    the scribe step's status, else the done scribe output; None when there is neither. Turns are
+    rebuilt from the words; what it was made from (`made_from_tracks`) goes with the words, language and
+    laughter always follow the scribe step."""
     correction = get(video_id)
-    row = EnrichmentStep.query.filter_by(video_id=video_id, step='scribe').first()
-    out = (row.output or {}) if row else {}
+    row, out = _transcribed(video_id)
     if correction is None:
         return out if row is not None and row.status == DONE and 'words' in out else None
     words = sorted(correction.words, key=lambda w: w['start'])
     return {'language': out.get('language'), 'speakers': _labels(correction),
-            'turns': group_turns(words), 'words': words, 'laughter': out.get('laughter', [])}
+            'turns': group_turns(words), 'words': words, 'laughter': out.get('laughter', []),
+            'made_from': correction.made_from}
 
 
 def _number(v):
@@ -162,7 +207,7 @@ def _outdated(correction):
     return refusal
 
 
-def save(video_id, words, persons, extends, user, revision=ANY_REVISION):
+def save(video_id, words, persons, extends, user, revision=ANY_REVISION, transcription=ANY_TRANSCRIPTION):
     """Store a whole save. `extends` None starts a Correction (or, when one exists already,
     overwrites it: last write wins); an id overwrites that Correction and raises
     CorrectionReset, storing nothing, when it no longer exists. `revision` is the one the save
@@ -170,10 +215,19 @@ def save(video_id, words, persons, extends, user, revision=ANY_REVISION):
     CorrectionOutdated, storing nothing. A reviewed or skipped Clip goes back to awaiting
     review.
 
+    With `extends` None the words are those of a transcribed Transcript, and `transcription` says which
+    one (its `fingerprint`; None for no Transcript). When the Clip has been transcribed again since, it
+    raises TranscriptOutdated, storing nothing. A save that doesn't say it is always stored, and its
+    words tell whether they are from the Tracks or the Mix (`_made_from`).
+
     A save that starts the Correction takes over, from the Speaker rows, the Person of every
     Speaker with words that `persons` says nothing about: the saver may not have seen a name given
     since it loaded the Clip. A label mapped to None stays unnamed. Returns (the Correction's
-    meta, created, the Persons taken over as {label: person id})."""
+    meta, created, the Persons taken over as {label: person id}).
+
+    What `persons` says about the Mic's Speaker corrects the Clip's Recorder and isn't kept in the
+    Correction. Left out, it says nothing in any save: the Speaker stays the Recorder."""
+    from ..speakers.service import follow_transcript, name_mic, persons_of_rows, recorder_on_the_mic
     lock_writes()
     correction = get(video_id)
     if extends is not None and (correction is None or correction.id != extends):
@@ -181,19 +235,36 @@ def save(video_id, words, persons, extends, user, revision=ANY_REVISION):
         raise CorrectionReset()
     if revision is not ANY_REVISION and revision != (correction.revision if correction else None):
         raise _outdated(correction)
+    row, out = _transcribed(video_id)
+    shown = made_from = correction.made_from if correction else out.get('made_from')
+    if extends is None:
+        if transcription is ANY_TRANSCRIPTION:
+            made_from = _made_from(out, words, persons)
+        elif _is_what_was_loaded(transcription, row, out):
+            made_from = out.get('made_from') if transcription else None
+        else:
+            db.session.rollback()
+            raise TranscriptOutdated()
     created = correction is None
     now = utcnow()
     kept = {}
     if created:
-        from ..speakers.service import persons_of_rows
-        kept = persons_of_rows(video_id, {w['speaker'] for w in words} - set(persons))
+        if made_from == shown:  # else the same label is somebody else there
+            unnamed = {w['speaker'] for w in words} - set(persons)
+            kept = {label: pid for label, pid in persons_of_rows(video_id).items() if label in unnamed}
         persons = {**persons, **kept}
         correction = Correction(id=new_id(), video_id=video_id, revision=1, created_at=now)
         db.session.add(correction)
     else:
         correction.revision += 1
+    correction.made_from = made_from
+    for mic in persons.keys() & recorder_on_the_mic(video_id):
+        name_mic(video_id, persons[mic])
+        persons = {**persons, mic: None}  # the label stays, also without words
     correction.words, correction.persons = words, persons
     correction.saved_by_id, correction.saved_at = user.id, now
+    if made_from != shown:
+        follow_transcript(video_id, effective_transcript(video_id))
     review.edited(video_id, user)
     return _commit(correction), created, kept
 
@@ -204,9 +275,14 @@ def name_speaker(correction, label, person, user):
     review. Never refused as outdated: it changes one label only. The caller read `correction`
     under `lock_writes`. Returns the Correction's meta, or None, storing nothing, when it has
     no such label."""
+    from ..speakers.service import name_mic, recorder_on_the_mic
     if label not in _labels(correction):
         return None
-    correction.persons = {**(correction.persons or {}), label: person.id if person else None}
+    person_id = person.id if person else None
+    if label in recorder_on_the_mic(correction.video_id):
+        name_mic(correction.video_id, person_id)
+    else:
+        correction.persons = {**(correction.persons or {}), label: person_id}
     correction.revision += 1
     correction.saved_by_id, correction.saved_at = user.id, utcnow()
     review.edited(correction.video_id, user)
@@ -214,19 +290,25 @@ def name_speaker(correction, label, person, user):
 
 
 def revert(video_id, user, extends=None, revision=ANY_REVISION):
-    """Revert to Scribe: delete the Clip's Correction (if any) and the Clip's voice samples;
-    a reviewed or skipped Clip goes back to awaiting review. A revert that states the revision
-    it is based on (None for no Correction), and optionally the Correction's id in `extends`,
+    """Revert to Scribe: delete the Clip's Correction (if any), a Reviewer's choice of its Recorder
+    and the Clip's voice samples; a reviewed or skipped Clip goes back to awaiting review. A
+    revert that states the revision it is based on (None for no Correction), and optionally the
+    Correction's id in `extends`,
     raises CorrectionOutdated, deleting nothing, when the Correction there is now is another
     one or has another revision. With no Correction left there is nothing to protect."""
-    from ..speakers.service import delete_samples_for_video
+    from ..speakers.service import delete_samples_for_video, follow_transcript
     lock_writes()
     correction = get(video_id)
     if revision is not ANY_REVISION and correction is not None \
             and (revision != correction.revision or extends not in (None, correction.id)):
         raise _outdated(correction)
+    made_from = correction and correction.made_from
     delete_for_video(video_id)
+    forget_recorder_choice(video_id)
     delete_samples_for_video(video_id)
+    transcribed = effective_transcript(video_id)  # None while the step runs again, which does the same
+    if correction is not None and transcribed and transcribed.get('made_from') != made_from:
+        follow_transcript(video_id, transcribed)
     review.edited(video_id, user)
     db.session.commit()
 

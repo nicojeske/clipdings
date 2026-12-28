@@ -4,6 +4,9 @@ Seams: `normalise` (raw OpenRouter reply -> our schema, ValueError when unusable
 `build_prompt`, `transcript_lines`, and `GeminiClient.complete(proxy_path, prompt) -> raw reply`
 (the HTTP call; tests swap `ADAPTER.client`). Times are source seconds. Facts only: any score
 fields in a reply are dropped.
+
+There are two prompts: one for a Transcript from the Tracks, which says who is who, and one for a
+Transcript from the Mix, where nobody knows.
 """
 import base64
 import hashlib
@@ -16,7 +19,11 @@ from pathlib import Path
 import requests
 
 from ... import db
-from ...models import VideoGameLink, VideoInfo
+from ...models import Video, VideoGameLink, VideoInfo
+from ...persons import recorder_for
+from ...speakers import MIC_SPEAKER, made_from_tracks
+from ...speakers.service import speaker_views
+from ...tracks import sound_args
 from ...util import get_video_duration
 from ..models import EnrichmentStep
 from ..providers import Adapter
@@ -106,31 +113,59 @@ def transcript_lines(transcript):
     return [f"[{t['start']:.1f}s] {t['speaker']}: {t['text']}" for t in turns]
 
 
-def transcript_fingerprint(transcript):
-    """Fingerprint of what gemini reads of a Transcript (its speaker-labelled lines, so
-    naming Speakers or moving a word by a few milliseconds changes nothing). None when
-    there is no Transcript."""
+def who_is_who(video_id, transcript):
+    """{label: (person id, name)} of everyone known in a Transcript from the Tracks: at `mic` the
+    Recorder, also when the Mic is silent, then the friends who speak and whom a human has confirmed.
+    A suggestion is nobody. None for a Transcript from the Mix, whose Speakers stay anonymous."""
+    if not made_from_tracks(transcript):
+        return None
+    video = Video.query.filter_by(video_id=video_id).one()
+    recorder = recorder_for(video)
+    people = {MIC_SPEAKER: (recorder.id, recorder.name)} if recorder else {}
+    friends = sorted({w['speaker'] for w in transcript['words']} - {MIC_SPEAKER})
+    people.update((view['label'], (view['person_id'], view['name']))
+                  for view in speaker_views(video, friends) if view['status'] == 'confirmed')
+    return people
+
+
+def read_transcript(video_id):
+    """What gemini is told of a Clip's Transcript, read at one moment: (the effective Transcript,
+    `who_is_who`)."""
+    from ...corrections.service import effective_transcript
+    transcript = effective_transcript(video_id)
+    return transcript, who_is_who(video_id, transcript)
+
+
+def transcript_fingerprint(transcript, people=None):
+    """Fingerprint of what gemini reads of a Transcript: its speaker-labelled lines, so moving a word
+    by a few milliseconds changes nothing. In one from the Tracks also the laughs, and by their ids
+    the `people` (see `who_is_who`): another Person counts, a new name for the same one doesn't.
+    Naming Speakers of a Transcript from the Mix changes nothing. None when there is no Transcript."""
     if transcript is None:
         return None
-    return hashlib.sha256('\n'.join(transcript_lines(transcript)).encode()).hexdigest()
+    read = transcript_lines(transcript)
+    if made_from_tracks(transcript):
+        read += [f"laugh {laugh.get('track')} {laugh['start']:.1f}" for laugh in transcript['laughter']]
+        read += [f'person {label} {person_id}' for label, (person_id, _) in people.items()]
+    return hashlib.sha256('\n'.join(read).encode()).hexdigest()
 
 
 def rerun_if_transcript_changed(video_id):
     """Stage: at Mark reviewed, send a done gemini step back to pending when the effective
-    Transcript differs from the one it last read (its earlier output stays served until the
-    new one lands). A step from before fingerprints existed read Scribe's Transcript.
+    Transcript, or who is who in one from the Tracks, differs from what it last read (its earlier
+    output stays served until the new one lands). A step from before fingerprints existed read Scribe's Transcript.
     Pending, running and failed steps are left alone: they read the Transcript as it is when
     they run. The caller commits."""
-    from ...corrections.service import effective_transcript
     from ..models import DONE
     row = EnrichmentStep.query.filter_by(video_id=video_id, step='gemini', status=DONE).first()
     if row is None:
         return
+    transcript, people = read_transcript(video_id)
     read = row.transcript_hash
     if read is None:
         scribe = EnrichmentStep.query.filter_by(video_id=video_id, step='scribe', status=DONE).first()
-        read = transcript_fingerprint(scribe.output if scribe else None)
-    if transcript_fingerprint(effective_transcript(video_id)) != read:
+        read = transcript_fingerprint(scribe.output if scribe else None, people)
+    if transcript_fingerprint(transcript, people) != read:
         row.reset()
 
 
@@ -146,14 +181,36 @@ def rerun_if_stale_after_run(video_id):
         rerun_if_transcript_changed(video_id)
 
 
-def build_prompt(title, game, duration, lines, lore):
+# By the laugh's Track, which it doesn't have when it was heard on the Mix (a Correction made on an earlier
+# transcription, from the Tracks).
+LAUGH_SIDES = {'mic': ' from mic', 'voice': ' in the voice chat', None: ''}
+
+
+def _who_is_who_text(people):
+    text = ('Who is who: in the transcript, mic is the person whose screen is shown. All other speakers are '
+            'friends in the voice chat, and what is on screen is not their view.\n')
+    if people:
+        text += ('These are known. Use their names in your texts:\n'
+                 + ''.join(f'- {label}: {name}\n' for label, (_, name) in people.items()))
+    return text + 'Any other speaker is unknown: keep the label and never guess a name.\n'
+
+
+def build_prompt(title, game, duration, lines, lore, people=None, laughter=()):
+    """`people`: see `who_is_who`. None (a Transcript from the Mix) gives the prompt from before there
+    were Tracks, word for word, without the `laughter` of the Transcript."""
     head = ('This is a gameplay clip from a German-speaking friend group (voice chat mixed with game audio).\n'
             f'Title: {title or "unknown"}\nGame: {game or "unknown"}\nDuration: {duration:.0f} s\n')
     parts = [head]
     if lore.get('note'):
         parts.append(f'Group background (nicknames, facts, running gags, own words):\n{lore["note"]}\n')
-    parts.append('Transcript (speaker labels are anonymous; a word marked (?) was hard to hear and may be '
+    if people is not None:
+        parts.append(_who_is_who_text(people))
+    labels = 'speaker labels are anonymous; ' if people is None else ''
+    parts.append(f'Transcript ({labels}a word marked (?) was hard to hear and may be '
                  'misheard, so do not build on it alone):\n' + ('\n'.join(lines) if lines else '(no speech)') + '\n')
+    if people is not None and laughter:
+        parts.append('Laughter that was heard:\n' + ''.join(
+            f"[{laugh['start']:.1f}s] laughter{LAUGH_SIDES[laugh.get('track')]}\n" for laugh in laughter))
     parts.append(SCHEMA)
     return '\n'.join(parts)
 
@@ -177,7 +234,8 @@ class GeminiClient:
 def make_proxy(media_path, out_path):
     """Low-res proxy with sound: 1280 wide, 10 fps, mono AAC."""
     proc = subprocess.run(
-        ['ffmpeg', '-nostdin', '-y', '-v', 'error', '-i', str(media_path), '-vf', 'scale=1280:-2,fps=10',
+        ['ffmpeg', '-nostdin', '-y', '-v', 'error', '-i', str(media_path), *sound_args(media_path, video=True),
+         '-vf', 'scale=1280:-2,fps=10',
          '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '30', '-ac', '1', '-c:a', 'aac', '-b:a', '48k',
          '-movflags', '+faststart', str(out_path)],
         capture_output=True, text=True, timeout=1800)
@@ -189,12 +247,18 @@ class GeminiAdapter(Adapter):
     provider = 'openrouter'
     model = MODEL_ID
     prompt_version = '3'  # 2: all text values in German; 3: unsure words marked (?)
+    # Of the prompt for a Transcript from the Tracks. The two go stale each on its own, so a change of
+    # one never has the Clips read again that were read with the other.
+    tracks_prompt_version = 'tracks-1'
 
     def __init__(self, client=None):
         self.client = client or GeminiClient()
 
+    @property
+    def current_versions(self):
+        return self.prompt_version, self.tracks_prompt_version
+
     def run(self, inp):
-        from ...corrections.service import effective_transcript
         from ...group_lore import get_group_lore
         lore = get_group_lore()
         EnrichmentStep.query.filter_by(video_id=inp.video_id, step='gemini').update(
@@ -204,9 +268,13 @@ class GeminiAdapter(Adapter):
         link = VideoGameLink.query.filter_by(video_id=inp.video_id).first()
         game = link.game.name if link and link.game else None
         duration = get_video_duration(inp.media_path) or 0
-        transcript = effective_transcript(inp.video_id)
+        transcript, people = read_transcript(inp.video_id)
+        fingerprint = transcript_fingerprint(transcript, people)
+        if made_from_tracks(transcript):
+            inp.prompt_version = self.tracks_prompt_version
         lines = transcript_lines(transcript)
-        prompt = build_prompt(info.title if info else None, game, duration, lines, lore)
+        prompt = build_prompt(info.title if info else None, game, duration, lines, lore, people,
+                              (transcript or {}).get('laughter', ()))
         with tempfile.TemporaryDirectory(prefix='gemini-') as tmp:
             proxy = Path(tmp) / f'{inp.video_id}.mp4'
             make_proxy(inp.media_path, proxy)
@@ -214,7 +282,7 @@ class GeminiAdapter(Adapter):
         output = normalise(raw)
         # staged: committed with the result, dropped if the step fails
         EnrichmentStep.query.filter_by(video_id=inp.video_id, step='gemini').update(
-            {'transcript_hash': transcript_fingerprint(transcript)})
+            {'transcript_hash': fingerprint})
         return raw, output
 
 

@@ -2,7 +2,9 @@
 
 `speaker`: one row per Clip and Scribe label, never shared across Clips; holds the
 embedding (written by the `embed` step), the word spans it was computed from (used to
-carry a confirmation over a Scribe re-run) and the confirmed Person (nullable).
+carry a confirmation over a Scribe re-run) and the confirmed Person (nullable). The Person of
+the Mic's Speaker (`MIC_SPEAKER`) is never in its row: it is the Clip's Recorder
+(`service.recorder_on_the_mic`).
 `voice_sample`: one embedding for a Person. A `confirmed` sample is taken from a Speaker
 at Mark reviewed (`service.learn`) and is deleted whenever that Clip's Speakers are rebuilt,
 reverted or re-reviewed (replaced); a `seed` sample is hand-labelled (`seed.py` ties it to
@@ -20,6 +22,15 @@ from .. import db
 from ..persons import Person
 
 SEED, CONFIRMED = 'seed', 'confirmed'
+MIC_SPEAKER = 'mic'  # in a Transcript made from the Tracks the label of everything on the Mic; reserved for it
+FROM_TRACKS = 'tracks'  # `made_from` of such a Transcript
+
+
+def made_from_tracks(transcript):
+    """Whether a Transcript (a scribe output or an effective one) was made from the Mic and the Voice
+    Track, so that `mic` in it is the Recorder's microphone. False: from the Mix, also on a Clip with
+    Tracks, and for None."""
+    return (transcript or {}).get('made_from') == FROM_TRACKS
 
 
 class Speaker(db.Model):

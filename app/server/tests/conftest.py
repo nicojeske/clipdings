@@ -3,16 +3,23 @@
 - app: real Flask app on temp data/video/processed dirs and a temp SQLite DB
 - client / admin_client / user_client: Flask test clients (anonymous, admin, non-admin)
 - make_clip: generate a tiny ffmpeg lavfi clip (video + tone), no real footage
+- make_tracks_clip: the same with Tracks, a different tone in each (see track_clips.py)
 - the scan the upload routes launch as a subprocess runs in-process
   (see _run_scan_command in fireshare.api.upload)
 """
 import json
+import logging
 import re
 import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+
+# fireshare-lib's tests load this file by its path, without this directory on theirs.
+sys.path.append(str(Path(__file__).resolve().parent))
+from track_clips import heard, streams_of, wait_for_silent_marks, write_tracks_clip  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 MIGRATIONS = REPO_ROOT / "migrations"
@@ -101,6 +108,16 @@ def user_client(app):
 
 
 @pytest.fixture
+def log(app, caplog):
+    """caplog with the messages of Fireshare's own logger."""
+    logger = logging.getLogger("fireshare")
+    logger.disabled = False  # the migrations of the app fixture turn it off
+    logger.addHandler(caplog.handler)
+    yield caplog
+    logger.removeHandler(caplog.handler)
+
+
+@pytest.fixture
 def make_clip(tmp_path_factory):
     """make_clip(name, duration=1.0, color="red", freq=440) -> Path of a tiny mp4 with a tone.
 
@@ -121,9 +138,32 @@ def make_clip(tmp_path_factory):
     return make
 
 
-def mai_reply(reply):
+@pytest.fixture
+def make_tracks_clip(tmp_path_factory):
+    """make_tracks_clip(name="tracks.mp4", **options) -> Path of a tiny mp4 with Tracks; the
+    options (silent, short or wrong streams) are those of `track_clips.write_tracks_clip`."""
+    out_dir = tmp_path_factory.mktemp("track-clips")
+
+    def make(name="tracks.mp4", **options):
+        return write_tracks_clip(out_dir / name, **options)
+
+    return make
+
+
+@pytest.fixture(autouse=True)
+def no_measuring_left():
+    """The background measuring of Tracks ends with its test, and forgets which Clips failed:
+    generated clips have the same id in every test."""
+    from fireshare import tracks
+    yield
+    wait_for_silent_marks()
+    tracks._failed.clear()
+
+
+def mai_reply(reply, diarize=True):
     """`reply` ({"words": [{text, start, end, speaker_id, type}]}) as MAI-Transcribe answers it."""
-    words = [{"word": w["text"], "start": w["start"], "end": w["end"], "speaker": int(w["speaker_id"].split("_")[1])}
+    words = [{"word": w["text"], "start": w["start"], "end": w["end"],
+              **({"speaker": int(w["speaker_id"].split("_")[1])} if diarize else {})}
              for w in reply["words"] if w.get("type", "word") == "word"]
     return {"text": " ".join(w["word"] for w in words), "language": reply.get("language_code"), "words": words}
 
@@ -139,25 +179,36 @@ def scribe_reply(reply, confidence=1.0):
 class FakeScribeClient:
     """Stands in for OpenRouter's speech-to-text: records the requests. `reply` is what was
     said; both models hear it, unless `scribe` (a whole Scribe reply) or `scribe_error` say
-    otherwise. `calls` are the MAI requests, `scribe_calls` the Scribe ones."""
+    otherwise. `calls` are the MAI requests, `scribe_calls` the Scribe ones.
+
+    `on("mic")` and `on("voice")` say the same for one Track of a Clip: once either was asked
+    for, the client listens to the audio, answers with what was said on the Track whose tone it
+    hears, and notes in its own `calls` what it `heard` and the `audio` it got."""
 
     def __init__(self):
-        self.calls, self.scribe_calls = [], []
+        self.calls, self.scribe_calls, self.tracks = [], [], {}
         self.error = self.scribe = self.scribe_error = None
         self.reply = {"language_code": "deu", "words": [
             {"text": "hallo", "type": "word", "start": 0.1, "end": 0.4, "speaker_id": "speaker_0"}]}
 
-    def transcribe(self, model, audio_path, keyterms):
+    def on(self, track):
+        return self.tracks.setdefault(track, FakeScribeClient())
+
+    def transcribe(self, model, audio_path, keyterms, diarize=True):
         from fireshare.enrichment.steps import scribe
-        mai = model == scribe.MAI
-        (self.calls if mai else self.scribe_calls).append({
-            "keyterms": list(keyterms), "audio_exists": Path(audio_path).exists(),
-            "audio_suffix": Path(audio_path).suffix})
-        if error := self.error if mai else self.scribe_error:
+        mai, said = model == scribe.MAI, self
+        call = {"keyterms": list(keyterms), "audio_exists": Path(audio_path).exists(),
+                "audio_suffix": Path(audio_path).suffix, "diarize": diarize}
+        if self.tracks:
+            [stream], [call["heard"]] = streams_of(audio_path), heard(audio_path)
+            call["audio"] = (stream["codec_name"], int(stream["sample_rate"]), stream["channels"])
+            said = self.tracks.get(call["heard"], self)
+        (self.calls if mai else self.scribe_calls).append(call)
+        if error := said.error if mai else said.scribe_error:
             raise RuntimeError(error)
-        if "words" not in self.reply:
-            return self.reply
-        return mai_reply(self.reply) if mai else self.scribe or scribe_reply(self.reply)
+        if "words" not in said.reply:
+            return said.reply
+        return mai_reply(said.reply, diarize) if mai else said.scribe or scribe_reply(said.reply)
 
 
 @pytest.fixture(autouse=True)

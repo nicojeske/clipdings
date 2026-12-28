@@ -56,6 +56,7 @@ import MediaModalShell, {
 } from './MediaModalShell'
 import { GameField, TagsField } from './MediaEditFields'
 import DateField from './DateField'
+import { detailsWithoutTrim, withTrimDetails } from './trimDetails'
 import ClipContextCard from '../enrichment/ClipContextCard'
 import { dialogOpen } from '../enrichment/keyGuards'
 import { createPlayhead, trimFromInfo } from '../enrichment/clipSeek'
@@ -355,6 +356,12 @@ const VideoModal = ({
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:00`
   }
 
+  // The file that plays has changed with the trim, so the player starts anew.
+  const takeTrimDetails = (details) => {
+    setVideo((prev) => withTrimDetails(prev, details))
+    setPlayerVersion((v) => v + 1)
+  }
+
   const update = async () => {
     if (!authenticated) return
     const cropChanged = cropStart !== (vid?.info?.start_time ?? null) || cropEnd !== (vid?.info?.end_time ?? null)
@@ -372,17 +379,13 @@ const VideoModal = ({
     const cropApplied = cropChanged && (cropStart !== null || cropEnd !== null)
     const cropCleared = cropChanged && cropStart === null && cropEnd === null
 
-    if (cropChanged) {
+    if (cropApplied) {
       setVideo((prev) => ({
         ...prev,
+        track_files: false, // those of the old trim, which is no longer what plays
         info: { ...prev.info, start_time: cropStart, end_time: cropEnd, has_crop: false },
       }))
-    }
-    if (cropApplied) {
       setCropProcessing(true)
-    }
-    if (cropCleared) {
-      setPlayerVersion((v) => v + 1)
     }
 
     // Upload pending thumbnail (must complete before details call).
@@ -418,8 +421,7 @@ const VideoModal = ({
             const res = await VideoService.getDetails(videoId)
             if (res.data?.info?.has_crop) {
               clearInterval(cropPollRef.current)
-              setVideo((prev) => ({ ...prev, info: { ...prev.info, ...res.data.info } }))
-              setPlayerVersion((v) => v + 1)
+              takeTrimDetails(res.data)
               setCropProcessing(false)
               setPosterCacheKey(Date.now())
             }
@@ -427,6 +429,11 @@ const VideoModal = ({
             // ignore transient poll errors
           }
         }, 2000)
+      }
+      if (cropCleared) {
+        // Only now: until the server has cleared the trim it still gives out the trimmed file
+        // for the original, and the whole Tracks would play beside that.
+        takeTrimDetails(await detailsWithoutTrim(vid.video_id, VideoService.getDetails))
       }
     } catch {
       setAlert({ type: 'error', message: 'An error occurred trying to save changes', open: true })
@@ -597,6 +604,12 @@ const VideoModal = ({
                 fill={true}
                 fluid={false}
                 playsinline={true}
+                clipTracks={{
+                  videoId: vid.video_id,
+                  tracks: vid.tracks,
+                  // The editor plays the uncut original, and the Track files are those of the crop.
+                  files: vid.track_files && !(editMode && vid.info?.has_crop),
+                }}
               />
             )}
             {cropProcessing && (

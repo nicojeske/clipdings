@@ -1,0 +1,26 @@
+This is a gameplay clip from a German-speaking friend group (voice chat mixed with game audio).
+Title: old
+Game: unknown
+Duration: 1 s
+
+Group background (nicknames, facts, running gags, own words):
+## The group and others
+
+Facts:
+- **Chaos**: Ana ist der Chaot (spellings: "Kasten")
+
+
+Transcript (speaker labels are anonymous; a word marked (?) was hard to hear and may be misheard, so do not build on it alone):
+[0.1s] speaker_0: Geh Mongo.(?)
+[0.6s] speaker_1: Tach
+
+Return only JSON:
+{"summary": "2-3 sentences: what happens and why it is notable",
+ "visual_summary": "1-2 sentences about what is seen on screen",
+ "visual_events": [{"t": seconds, "type": "death|fail|glitch|win|kill|clutch|reaction|other", "desc": "short"}],
+ "key_moment": {"setup_start": seconds, "payoff": seconds, "reaction_end": seconds},
+ "hud": "what the HUD shows (score, health, timer, names), or 'unreadable'",
+ "audio_cues": [{"t": seconds, "kind": "laughter|scream|shout|cheer|game_sfx_loud", "desc": "short"}]}
+Times are seconds from clip start. Only report what you can actually see or hear.
+Write every text value (summary, visual_summary, desc, hud) in German, even when the players speak English.
+Keep the JSON keys and the "type" and "kind" values exactly as listed above (English).

@@ -17,7 +17,7 @@ import requests
 import re
 
 from .constants import SUPPORTED_FILE_EXTENSIONS
-from . import discord_notify, enrichment
+from . import discord_notify, enrichment, fork_ext
 from .speakers import cli as speakers_cli
 from .source_note import parse_note_option, parse_recorded_at, save_source_note
 
@@ -1004,6 +1004,7 @@ def sync_metadata(video):
                 v.is_hdr = util.is_hdr_stream(vcodec)
                 db.session.add(v)
                 db.session.commit()
+                fork_ext.on_clip_scanned(v.video)
             else:
                 logger.warning(f"Missing or invalid symlink at {vpath} to video {v.video_id} (original location: {v.video.path})")
 

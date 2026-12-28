@@ -1,4 +1,7 @@
-import { labelNumber } from './speakerStyle'
+import { currentWords } from './crosstalk'
+import { labelNumber, MIC } from './speakerLabel'
+
+export { overlapIndexes } from './crosstalk'
 
 // Pure correction model under the timeline editor. A doc is the Transcript being corrected:
 // {words: [{id, text, start, end, speaker, logprob?, unsure, touched?}], persons: {label: personId|null}, known, seq, load}.
@@ -476,13 +479,14 @@ export const moveBoundary = (doc, before, after, at, onClash) => {
   return relabel(doc, changes, onClash)
 }
 
-const byLabel = (a, b) => labelNumber(a) - labelNumber(b) || (a < b ? -1 : a > b ? 1 : 0)
+const byLabel = (a, b) => (b === MIC) - (a === MIC) || labelNumber(a) - labelNumber(b) || (a < b ? -1 : a > b ? 1 : 0)
 
-// The doc's Speakers, in label order.
+// The doc's Speakers: the Mic's first, then in label order.
 export const speakerLabels = (doc) => [...new Set([...doc.words.map((w) => w.speaker), ...Object.keys(doc.persons)])].sort(byLabel)
 
-// The label a new Speaker gets: one past every label the doc has or the Clip had.
-export const nextLabel = (doc) => `speaker_${Math.max(-1, ...[...(doc.known || []), ...speakerLabels(doc)].map(labelNumber)) + 1}`
+// The label a new Speaker gets: one past every label the doc has or the Clip had. Next to the Mic the first is speaker_1.
+export const nextLabel = (doc) =>
+  `speaker_${Math.max(-1, ...[...(doc.known || []), ...speakerLabels(doc)].map((l) => (l === MIC ? 0 : labelNumber(l)))) + 1}`
 
 const spoken = (doc, label) => doc.words.some((w) => w.speaker === label)
 
@@ -515,15 +519,18 @@ export const suggestionsOf = (transcript) => {
   return out
 }
 
-// The suggestion to show for Speaker `label`: only while it has no Person.
-export const suggestionFor = (doc, suggestions, label) =>
-  doc.persons[label] == null && speakerLabels(doc).includes(label) ? suggestions[label] || null : null
+// The suggestion to show for Speaker `label`: only while it has no Person, and never whoever is on the Mic
+// (the suggestions are from before the Mic was named here).
+export const suggestionFor = (doc, suggestions, label) => {
+  const s = (doc.persons[label] == null && speakerLabels(doc).includes(label) && suggestions[label]) || null
+  return s && s.personId === doc.persons[MIC] ? null : s
+}
 
 // Accept every suggestion still showing, as one edit.
 export const acceptAll = (doc, suggestions) => {
   let persons = doc.persons
   for (const label of speakerLabels(doc)) {
-    const s = suggestionFor(doc, suggestions, label)
+    const s = suggestionFor({ ...doc, persons }, suggestions, label)
     if (s) persons = named(doc, persons, label, s.personId)
   }
   return persons === doc.persons ? doc : { ...doc, persons }
@@ -589,14 +596,6 @@ export const turnBoundaries = (turns) =>
     return a.speaker !== b.speaker && a.end <= b.start ? [{ i, a, b, at: (a.end + b.start) / 2 }] : []
   })
 
-// For each turn (from buildTurns), the index of the closest earlier turn it overlaps in time, or -1.
-// The panel indents such a line and labels it "over <name>".
-export const overlapIndexes = (turns) =>
-  turns.map((tu, k) => {
-    for (let j = k - 1; j >= 0; j--) if (turns[j].end > tu.start) return j
-    return -1
-  })
-
 // Session undo: the docs before each edit made since the editor opened. Nothing is kept
 // server-side; an undo is saved like any other edit.
 export const startSession = (doc) => ({ doc, history: [], future: [] })
@@ -628,18 +627,8 @@ export const redo = (session) =>
     ? { doc: session.future[session.future.length - 1], history: [...session.history, session.doc], future: session.future.slice(0, -1) }
     : session
 
-const HIGHLIGHT_GRACE_S = 1 // a word stops being current this long after it ended (silence)
-
-// Ids of every word being spoken at source second t, earliest first: per Speaker the last word
-// that has started, until HIGHLIGHT_GRACE_S after it ended. Empty before the first word.
-export const currentWordIds = (words, t) => {
-  const latest = new Map()
-  for (const w of words) {
-    const seen = latest.get(w.speaker)
-    if (w.start <= t && (!seen || w.start >= seen.start)) latest.set(w.speaker, w)
-  }
-  return [...latest.values()].filter((w) => t <= w.end + HIGHLIGHT_GRACE_S).sort((a, b) => a.start - b.start).map((w) => w.id)
-}
+// Ids of every word being spoken at source second t, earliest first (see currentWords).
+export const currentWordIds = (words, t) => currentWords(words, t).map((w) => w.id)
 
 const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 
@@ -666,9 +655,10 @@ export const laughterOf = (ctx) =>
 
 // The Speaker was split off or added in the editor: Fireshare has no voice for it, so "no suggestion"
 // is a fact. `speakers` is the Clip Context's transcript.speakers, whose `has_voice` says a Speaker
-// row with an embedding exists. A Clip with no voice at all (embedding not done) has none to compare.
+// row with an embedding exists. A Clip with no voice at all (embedding not done) has none to compare. The
+// Mic's Speaker is never added: without a voice it only ever talked over others.
 export const isAddedInEditor = (speakers, label) =>
-  (speakers || []).some((s) => s.has_voice) && !(speakers || []).some((s) => s.label === label && s.has_voice)
+  label !== MIC && (speakers || []).some((s) => s.has_voice) && !(speakers || []).some((s) => s.label === label && s.has_voice)
 
 // Names on the first Correction of a Clip. `base` is {label: personId}: the names as the editor
 // last knew the server to have them.
@@ -689,6 +679,16 @@ export const firstSave = (body, base) => {
     } else if (persons[label] == null) persons[label] = null
   }
   return { body: { ...body, persons }, untouched }
+}
+
+// What a later save says about Persons in a Transcript made from the Tracks -> its body. The Mic's
+// Speaker is the Clip's Recorder, whom the server works out: stating a Person corrects the Recorder. So
+// it is left out until the editor changes it, and stated as null once cleared.
+export const laterSave = (body, base) => {
+  if (!spokenIn(body.words, MIC)) return body
+  const { [MIC]: _said, ...persons } = body.persons // eslint-disable-line no-unused-vars
+  const now = personAt(body.persons, MIC)
+  return { ...body, persons: now === personAt(base, MIC) ? persons : { ...persons, [MIC]: now } }
 }
 
 // `persons` with the names the server kept ({label: personId or null}), wherever they still are

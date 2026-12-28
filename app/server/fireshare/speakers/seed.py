@@ -19,7 +19,7 @@ from .. import db
 from ..persons import Person
 from . import SEED, Speaker, VoiceSample
 from .overlap import MATCH_THRESHOLD, best_match, merge_spans
-from .service import embed_done
+from .service import embed_done, name_row, persons_of_rows
 
 NOT_A_PERSON = {'mixed', '?', 'not a person', ''}
 
@@ -39,13 +39,13 @@ def _spans(words, label):
                         and w.get('start') is not None and w.get('end') is not None])
 
 
-def _seeded(speaker):
+def _seeded(speaker, person_id):
     """A sample already stands for this Speaker: one tied to it, or a seed sample whose Speaker
     was rebuilt since (source lost) with the very same embedding."""
     if VoiceSample.query.filter_by(source_speaker_id=speaker.id).first():
         return True
     return any(s.embedding == speaker.embedding for s in
-               VoiceSample.query.filter_by(person_id=speaker.person_id, origin=SEED, source_speaker_id=None))
+               VoiceSample.query.filter_by(person_id=person_id, origin=SEED, source_speaker_id=None))
 
 
 def import_labels(entries):
@@ -78,14 +78,15 @@ def import_labels(entries):
                 skip(vid, label, 'no Speaker overlaps by at least 50%')
                 continue
             speaker = rows[match]
+            named = persons_of_rows(vid).get(speaker.label)
             if not speaker.embedding:
                 skip(vid, label, 'Speaker has no embedding')
-            elif speaker.person_id not in (None, person.id):
+            elif named not in (None, person.id):
                 skip(vid, label, 'Speaker already confirmed as someone else')
-            elif speaker.person_id == person.id and _seeded(speaker):
+            elif named == person.id and _seeded(speaker, person.id):
                 report['already'] += 1
             else:
-                speaker.person_id = person.id
+                name_row(speaker, person.id)
                 db.session.add(VoiceSample(person_id=person.id, embedding=speaker.embedding,
                                            source_speaker_id=speaker.id, origin=SEED))
                 db.session.commit()

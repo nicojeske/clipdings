@@ -487,8 +487,8 @@ const EditorBody = ({ videoId, details, others, onClose }) => {
         {flash && <Chip size="small" label={flash} color="info" variant="outlined" />}
         {ed.doc && (
           <>
-            {ed.save.correctionId && (
-              <Tooltip title="Delete the correction and start over from the automatic transcript">
+            {ed.revertible && (
+              <Tooltip title={ed.save.correctionId ? 'Delete the correction and start over from the automatic transcript' : 'Forget who was named for the Mic here'}>
                 <span>
                   <Button size="small" color="inherit" startIcon={<RestoreIcon />} disabled={ed.reviewBusy || closing} onClick={() => setConfirmRevert(true)} data-testid="editor-revert">
                     Revert to automatic
@@ -704,7 +704,9 @@ const EditorBody = ({ videoId, details, others, onClose }) => {
         <DialogTitle>Revert to the automatic transcript?</DialogTitle>
         <DialogContent>
           <DialogContentText>
-            This deletes the correction, including every edit and Speaker assignment in it, and reopens the clip for review. The automatic transcript is loaded again.
+            {ed.save.correctionId
+              ? 'This deletes the correction, including every edit and Speaker assignment in it, and reopens the clip for review. The automatic transcript is loaded again.'
+              : 'This forgets who was named for the Mic here, so that it is whoever the upload or the account says again, and reopens the clip for review. Other names stay.'}
           </DialogContentText>
         </DialogContent>
         <DialogActions>
