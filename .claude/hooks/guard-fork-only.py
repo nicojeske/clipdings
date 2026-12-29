@@ -7,9 +7,10 @@ gh or the web. Blocks (exit 2, reason on stderr):
     view/set-default) that names fireshare-app/fireshare
   - repo-scoped gh commands (pr, issue, label, release, run, workflow, ...)
     without --repo nicojeske/fireshare (or GH_REPO=nicojeske/fireshare): gh's
-    default repo may resolve to upstream, so reads must be pinned too
+    default repo may resolve to upstream, so reads must be pinned too.
+    nicojeske/steamreplay, the owner's client of this API, is accepted as well
   - gh api paths with {owner}/{repo} placeholders; gh api writes to anything
-    but repos/nicojeske/fireshare
+    but repos/nicojeske/fireshare or repos/nicojeske/steamreplay
   - git push to the upstream remote or a fireshare-app URL; pointing origin
     at upstream
   - WebFetch of fireshare-app/fireshare URLs (github.com, api, raw, ...)
@@ -26,6 +27,8 @@ import shlex
 import sys
 
 FORK = "nicojeske/fireshare"
+# SteamReplay is the owner's own client of this API: issues for its side are filed there.
+ALLOWED = {FORK, "nicojeske/steamreplay"}
 UPSTREAM_RE = re.compile(r"fireshare-app/fireshare", re.I)
 
 # gh groups whose commands act on one repository (default: gh's default repo)
@@ -150,7 +153,7 @@ def check_gh(env, tokens):
         has_fields = any(t in ("-f", "-F", "--field", "--raw-field", "--input")
                          or t.startswith(("--field=", "--raw-field=", "--input=")) for t in args)
         writes = (method and method != "GET") or (method is None and has_fields)
-        if writes and f"repos/{FORK}" not in joined.lower():
+        if writes and not any(re.search(rf"repos/{re.escape(repo)}(?![\w.-])", joined.lower()) for repo in ALLOWED):
             return f"gh api write must target repos/{FORK} explicitly"
         return None
 
@@ -158,8 +161,8 @@ def check_gh(env, tokens):
         repo = repo_flag(args) or env.get("GH_REPO")
         if repo is None:
             return f"`gh {group} {sub}` needs --repo {FORK} (reads too: gh's default repo may be upstream)"
-        if norm(repo) != FORK:
-            return f"`gh {group} {sub}` targets {repo}; only {FORK} is allowed"
+        if norm(repo) not in ALLOWED:
+            return f"`gh {group} {sub}` targets {repo}; only {' and '.join(sorted(ALLOWED))} are allowed"
         return None
 
     if group == "repo" and sub in REPO_TARGET_SUBS:
