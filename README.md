@@ -1,352 +1,124 @@
-<!-- PROJECT LOGO -->
-<br />
 <p align="center">
-  <a href="https://github.com/fireshare-app/fireshare">
-    <img src="app/client/src/assets/logo.png" alt="Logo" width="120" height="160">
-  </a>
-
-  <h1 align="center">Fireshare</h1>
-
-  <p align="center">
-    Share your game clips, videos, or other media via unique links.
-    <br /><br />
-    <a href="https://github.com/fireshare-app/fireshare/actions">
-      <img alt="Docker Build" src="https://github.com/fireshare-app/fireshare/actions/workflows/docker-publish-main.yml/badge.svg" />
-    </a>
-    <a href="https://hub.docker.com/r/shaneisrael/fireshare">
-      <img alt="Docker Pulls" src="https://img.shields.io/docker/pulls/shaneisrael/fireshare?label=docker%20pulls">
-    </a>
-    <a href="https://hub.docker.com/r/shaneisrael/fireshare/tags?page=1&ordering=last_updated">
-      <img alt="GitHub tag (latest SemVer)" src="https://img.shields.io/github/v/tag/fireshare-app/fireshare?label=version">
-    </a>
-    <a href="https://github.com/fireshare-app/fireshare/stargazers">
-      <img alt="GitHub stars" src="https://img.shields.io/github/stars/fireshare-app/fireshare">
-    </a>
-    <br /><br />
-    <a href="https://ko-fi.com/fireshare">
-      <img src="https://ko-fi.com/img/githubbutton_sm.svg" alt="Support Fireshare on Ko-fi" />
-    </a>
-    <br /><br />
-    <a href="https://demo.fireshare.net">Live Demo</a>
-    &nbsp;&middot;&nbsp;
-    <a href="https://github.com/fireshare-app/fireshare/issues">Report a Bug</a>
-  </p>
+  <img src="app/client/src/assets/logo.svg" alt="Clipdings logo" width="128" height="128">
 </p>
 
----
+<h1 align="center">Clipdings</h1>
 
-If Fireshare is useful to you, [GitHub Sponsors](https://github.com/sponsors/ShaneIsrael) is the best way to support development. It keeps the demo server running and helps me carve out time on weekends for new features and updates.
+<p align="center">
+  A self-hosted home for your friend group's game clips:<br>
+  share them, find out who said what, and remember the running gags.
+</p>
 
-## Key Features
+<p align="center">
+  <a href="https://github.com/nicojeske/clipdings/releases"><img alt="Release" src="https://img.shields.io/github/v/release/nicojeske/clipdings"></a>
+  <a href="LICENSE"><img alt="License: GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-blue"></a>
+</p>
 
-- Share videos through unique links
-- Public / private feeds (private is link-only)
-- [Video transcoding with CPU or GPU](#transcoding-optional)
-- [HDR to SDR tone mapping for washed-out HDR captures](#hdr-videos)
-- Password protected videos
-- Game-based organization with cover art, including games you add by hand with your own artwork
-- Folder sharing
-- Mobile device support
-- Uploads (optional, can be restricted)
-- Video view counting
-- Video cropping
-- Video tags for improved search and categorization
-- Open Graph metadata for rich link previews
-- [Notifications to Discord and others](./docs/Notifications.md)
-- RSS feed for new public videos
-- [Multiple users with per-user permissions](./docs/Users.md)
-- [Shareable user profiles for uploads](./docs/Users.md#profiles)
-- [Two-factor authentication (TOTP authenticator apps)](./docs/Security.md#two-factor-authentication-mfa)
-- [Login IP whitelisting](./docs/Security.md#login-ip-whitelist)
-- [API tokens for scripts and other tools](./docs/ApiTokens.md)
+> Clipdings started as a fork of [Fireshare](https://github.com/fireshare-app/fireshare) by Shane Israel and contributors. It has been modified since September 2026 and has been developed independently since December 2026. It is not affiliated with or supported by the Fireshare project: please report Clipdings problems [here](https://github.com/nicojeske/clipdings/issues).
 
-## Supported Video Formats
+![The clip library](.github/images/clipdings/library.png)
 
-| Container   | Extension | Notes                                     |
-| ----------- | --------- | ----------------------------------------- |
-| MP4         | `.mp4`    | Most compatible, recommended              |
-| MP4 (Apple) | `.m4v`    | Identical to MP4, common on Apple devices |
-| QuickTime   | `.mov`    | Common on macOS / iOS                     |
-| WebM        | `.webm`   | Open format, browser-native               |
+## What it does
 
-**Supported encodings:** H.264 (AVC), H.265 (HEVC), AV1, VP9.
+### Knows what happens in a clip
 
-Files must be in a supported format because the original file is always served directly to the viewer. Transcoding (when enabled) only generates additional lower-quality versions for adaptive streaming; the original is never modified.
+Optional, and on only when you set an [OpenRouter](https://openrouter.ai) API key. It sends clip audio and frames to third-party models, and you pay for that usage.
 
-## Navigation
+- **Transcripts** with time-coded words, split by speaker, with probably misheard words marked
+- **Speaker names**: confirm who is talking once, and later clips get suggestions from that voice
+- **Key moments and summaries**, so a clip can be judged without watching it
+- **Review editor** to correct words and speakers, including people talking over each other
 
-- [Installation](#installation)
-- [Configuration](#configuration)
-- [Local Development](#local-development)
-- [Contributing](#contributing)
-- [Troubleshooting](#troubleshooting)
+![A clip with its key moment and summary](.github/images/clipdings/clip.png)
 
----
+![The review editor](.github/images/clipdings/review.png)
 
-<h4 align="center">Dashboard</h4>
+### Remembers your group
 
-![card-view][card-view]
+- **Persons**: the people in your group, apart from the accounts they upload with
+- **Group Lore**: nicknames, facts, running gags and the group's own words, which agents suggest and an admin accepts
+- **Tracks**: keep game, microphone, voice chat and other sound apart, and mix them per clip
 
-<h4 align="center">Automatic Game Organization</h4>
+![Group Lore](.github/images/clipdings/lore.png)
 
-![folders][folders]
+### Feeds your tools
 
-![folders-game][folders-game]
+- A read-only **library API** and the [`fireshare-lib`](clients/library) Python client
+- [API tokens](docs/ApiTokens.md) to upload and review from scripts and apps
+- Marking clips that went into a published highlight compilation
 
-<h4 align="center">Video Details</h4>
+### Shares clips
 
-![edit][edit]
+- Unique links with rich previews, public and private feeds, password protection
+- Organisation by game, folder and tag, with view counts and trimming
+- Uploads, images as well as videos, RSS, [Discord and webhook notifications](docs/Notifications.md)
+- [Users and permissions](docs/Users.md), Discord sign-in, [two-factor authentication and IP whitelist](docs/Security.md)
+- [Transcoding and HDR tone mapping](docs/Transcoding.md)
 
-<h4 align="center">Public / Private Uploading</h4>
+Supported files: `.mp4`, `.m4v`, `.mov` and `.webm` with H.264, H.265, AV1 or VP9. The original file is served as it is and never modified.
 
-![uploading][uploading]
-
----
+<sub>Screenshots show made-up people and games. Footage: <a href="https://mango.blender.org">Tears of Steel</a>, © Blender Foundation, CC BY 3.0.</sub>
 
 ## Installation
 
-Fireshare is designed to run in Docker.
-
-**Required volume mounts:**
-
-| Mount        | Purpose                                      |
-| ------------ | -------------------------------------------- |
-| `/data`      | Internal database                            |
-| `/processed` | Generated metadata (posters, metadata files) |
-| `/videos`    | Source video directory to scan               |
-| `/images`    | Source image directory to scan               |
-
-### Docker Compose
+Clipdings runs in Docker. The published image is `ghcr.io/nicojeske/clipdings:latest-lite` (amd64 and arm64, CPU transcoding). For NVIDIA GPU transcoding, [build the full image yourself](docs/Transcoding.md).
 
 ```yaml
 services:
-  fireshare:
-    container_name: fireshare
-    image: shaneisrael/fireshare:latest-lite
+  clipdings:
+    container_name: clipdings
+    image: ghcr.io/nicojeske/clipdings:latest-lite
     ports:
       - "8080:80"
     volumes:
-      - /path/to/data:/data
-      - /path/to/processed:/processed
-      - /path/to/videos:/videos
-      - /path/to/images:/images
+      - /path/to/data:/data            # database
+      - /path/to/processed:/processed  # posters and other generated files
+      - /path/to/videos:/videos        # your clips
+      - /path/to/images:/images        # your images
     environment:
       - ADMIN_USERNAME=your-admin-username
       - ADMIN_PASSWORD=your-admin-password
-      # A key for signing login cookies is generated on first start and kept in
-      # /data, so there is nothing to set here. See docs/Security.md
-      # The domain your instance is hosted at. e.x: demo.fireshare.net
-      # this is required for opengraph to work correctly for shared links.
-      - DOMAIN=
-      # PUID/PGID: the user/group ID the container runs as. Files written to your
-      # volumes (data, processed, videos, images) will be owned by this user. Set these to
-      # match the owner of your host directories to avoid permission errors.
-      # Run `id` on your host to find your UID and GID.
-      - PUID=1000
+      - DOMAIN=                        # public domain, needed for link previews
+      - PUID=1000                      # owner of the mounted folders (run `id`)
       - PGID=1000
-      # The port the web server (nginx) listens on inside the container (default: 80).
-      # Leave this alone and change the host-side "ports" mapping above unless you run
-      # with network_mode: host, where "ports" is ignored and this becomes the host port.
-      # - FIRESHARE_PORT=80
+      # - OPENROUTER_API_KEY=          # turns on transcripts and summaries
 ```
-
-Update the volume paths and credentials, then run:
 
 ```sh
-docker-compose up -d
+docker compose up -d
 ```
 
-Open `http://localhost:8080`.
+Then open `http://localhost:8080`. All settings are listed in [EnvironmentVariables.md](docs/EnvironmentVariables.md), and common problems in [TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 
-### Docker Run
+### Coming from Fireshare
+
+The internals keep the `fireshare` name: environment variables, volume paths and the database are unchanged. Clipdings has its own database migrations on top of Fireshare's, so **back up `/data` first**, and don't expect to switch back.
+
+## Development
+
+Needs Python 3, Node.js and ffmpeg.
 
 ```sh
-docker run --name fireshare \
-  -v $(pwd)/fireshare/data:/data:rw \
-  -v $(pwd)/fireshare/processed:/processed:rw \
-  -v /path/to/my/videos:/videos:rw \
-  -v /path/to/my/images:/images:rw \
-  -p 8080:80 \
-  -e ADMIN_USERNAME=your-admin-username \
-  -e ADMIN_PASSWORD=your-admin-password \
-  -e PUID=user-id-with-read-write-permissions \
-  -e PGID=group-id-with-read-write-permissions \
-  -d shaneisrael/fireshare:latest
+git clone https://github.com/nicojeske/clipdings.git
+cd clipdings
+./run_local.sh                  # backend, reads .env.dev
+cd app/client && npm install && npm start
 ```
 
-Open `http://localhost:8080`.
-
-### Fireshare Lite
-
-The `fireshare:latest-lite` image is a smaller alternative that uses the system-provided FFmpeg instead of the CUDA-enabled build included in the standard image. It is a good fit for most users who do not need GPU transcoding.
-
-|                                | Standard                | Lite          |
-| ------------------------------ | ----------------------- | ------------- |
-| GPU transcoding (NVIDIA NVENC) | Supported               | Not available |
-| CPU transcoding                | Supported               | Supported     |
-| Image size                     | Larger (CUDA libraries) | Smaller       |
-
-Use the lite image by appending `-lite` to your tag:
-
-> **Note:** Setting `TRANSCODE_GPU=true` has no effect in the lite image. GPU transcoding is permanently disabled regardless of environment variables.
-
----
-
-## Configuration
-
-### Security (IP Whitelist & Two-Factor Authentication)
-
-Fireshare can restrict logins to a whitelist of IP addresses/CIDR ranges and supports TOTP two-factor
-authentication with any authenticator app. See [Security.md](./docs/Security.md) for setup instructions.
-
-### Transcoding (Optional)
-
-When enabled, Fireshare will create lower quality versions of your original supported file type videos. Your viewers can then choose to play your videos at lower qualities that their internet can handle. Fireshare will also attempt to automatically downgrade the quality of a viewer who is constantly buffering.
-
-Transcoding is off by default. To enable it, set the following environment variables:
-
-```
-ENABLE_TRANSCODING=true
-TRANSCODE_GPU=true   # optional, NVIDIA only
-```
-
-CPU transcoding works out of the box. For NVIDIA GPU transcoding you need three things: an NVIDIA GPU with NVENC support, the NVIDIA driver and [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) installed on the host, and the container started with GPU access (`--gpus all` or `runtime: nvidia`).
-
-The image ships with `NVIDIA_DRIVER_CAPABILITIES=compute,utility,video`, which is what makes the NVIDIA Container Toolkit mount the NVENC libraries into the container. You do not need to set it yourself. If you do override it, it must include `video` (or be `all`), otherwise `nvidia-smi` will work inside the container but ffmpeg will have no NVENC encoder and Fireshare will fall back to CPU transcoding.
-
-**GPU requirements:** NVIDIA GPU with NVENC support.
-
-#### Docker / Docker Compose Setup
-
-1. Install the NVIDIA driver and NVIDIA Container Toolkit on the host.
-2. In `docker-compose.yml`, uncomment either `runtime: nvidia` or the `deploy.resources.reservations.devices` block (or pass `--gpus all` to `docker run`).
-3. Set:
-   ```
-   ENABLE_TRANSCODING=true
-   TRANSCODE_GPU=true
-   ```
-
-#### Unraid Setup
-
-1. Install the "NVIDIA Driver" plugin from Apps / Community Applications.
-2. Add to the Fireshare container environment:
-   ```
-   ENABLE_TRANSCODING=true
-   TRANSCODE_GPU=true
-   NVIDIA_DRIVER_CAPABILITIES=all
-   ```
-   `NVIDIA_DRIVER_CAPABILITIES` is optional on current images, which already default to `compute,utility,video`. It is required on older images, and harmless to keep.
-3. Add `--gpus=all` to "Extra Parameters".
-
-#### Encoder Selection
-
-Fireshare automatically selects the best available encoder.
-
-**GPU mode** (`TRANSCODE_GPU=true`):
-
-| Encoder            | Requirement                |
-| ------------------ | -------------------------- |
-| AV1 (av1_nvenc)    | RTX 40 series or newer     |
-| H.264 (h264_nvenc) | GTX 1050 or newer          |
-| CPU fallback       | Used if GPU encoding fails |
-
-**CPU mode** (`TRANSCODE_GPU=false`):
-
-| Encoder | Notes                            |
-| ------- | -------------------------------- |
-| H.264   | Most compatible, faster encoding |
-| AV1     | Best compression, slower         |
-
-#### HDR Videos
-
-HDR captures (10-bit BT.2020 with the PQ or HLG transfer, as NVIDIA and console recorders produce) play back flat and washed out in most browsers, and plain transcodes inherit the problem. Fireshare flags these videos and can make a tone-mapped SDR copy at the source resolution, which then plays as the **Source** quality and is what the lower qualities are made from. The original file is never modified, and the copy can be removed again from the video's editor.
-
-Open an HDR video, choose **Edit**, and use the **Dynamic Range** row: pick an operator and apply it, or **Compare** the operators side by side on a few random frames of the video before choosing. Under Settings → Transcoding you can set the default operator and turn on automatic conversion of every HDR video (`transcoding.tonemap_default` and `transcoding.auto_tonemap` in `config.json`).
-
-| Operator | Needs                                  | Notes                                                  |
-| -------- | -------------------------------------- | ------------------------------------------------------ |
-| bt.2390  | ffmpeg with libplacebo + a Vulkan device | The broadcast standard. Even-handed and faithful. On the GPU with the NVIDIA runtime, otherwise through Mesa's software Vulkan, which is slow |
-| spline   | ffmpeg with libplacebo + a Vulkan device | libplacebo's own curve; keeps contrast and punch        |
-| bt.2446a | ffmpeg with libplacebo + a Vulkan device | The other broadcast standard; brighter and more vivid   |
-| hable    | ffmpeg with libzimg (zscale), or libplacebo + GPU | Default on CPU, darker and more contrasty      |
-| mobius   | ffmpeg with libzimg (zscale), or libplacebo + GPU | Lighter than hable                             |
-| reinhard | ffmpeg with libzimg (zscale), or libplacebo + GPU | Lightest                                       |
-
-`Auto` picks bt.2390 when libplacebo can run on a GPU and hable otherwise. When a GPU is available every operator runs on it through libplacebo; without one, hable, mobius and reinhard run on the CPU. Each operator shows a GPU or CPU badge where it is chosen. Operators the server's ffmpeg cannot run are greyed out. Both images ship every operator; for bt.2390 to use the GPU the container needs `graphics` in `NVIDIA_DRIVER_CAPABILITIES`, which the full image sets by default.
-
-### Docker Environment Variables
-
-See [EnvironmentVariables.md](./docs/EnvironmentVariables.md) for the full list of available environment variables.
-
----
-
-## Local Development
-
-**Requirements:** Python 3, Node.js, and npm.
-
-1. Clone the repo:
-   ```sh
-   git clone https://github.com/fireshare-app/fireshare.git
-   ```
-2. Start backend services from the project root:
-   ```sh
-   ./run_local.sh
-   ```
-3. Start the frontend:
-   ```sh
-   cd app/client
-   npm install
-   npm start
-   ```
-4. Open `http://localhost:3000` and sign in with `admin` / `admin`.
-
----
+Open `http://localhost:3000`. The words this project uses are defined in [GLOSSARY.md](GLOSSARY.md).
 
 ## Contributing
 
-Contributions are welcome. For larger changes, open an issue first to align on scope.
+This is a personal project. Issues are welcome; please open one before writing a pull request. There is no promise of a reply or a merge.
 
-1. Know how to code! **I DO NOT WANT VIBE CODERS SUBMITTING PRs**
-   AI assisted coding is fine if you can read, understand, and validate AI code.
-   _Asking AI to review itself doesn't count as reading, understanding, and validating AI code._
-2. Fork the repository
-3. Create a branch from `develop`
-4. Commit your changes
-5. Rebase on latest `develop`
-6. Open a pull request to `develop`
+## Support
 
-For issues and feature requests, visit the [issue tracker](https://github.com/fireshare-app/fireshare/issues).
+- Clipdings: [ko-fi.com/nicojeske](https://ko-fi.com/nicojeske)
+- Fireshare, which Clipdings is built on: [GitHub Sponsors](https://github.com/sponsors/ShaneIsrael) or [ko-fi.com/fireshare](https://ko-fi.com/fireshare)
 
-**Please DO NOT open a pull request for a feature or addition that was not previously discussed with me. Pull requests that do this will be automatically closed.**
+## License
 
-### Database Changes
+[GNU General Public License v3.0](LICENSE).
 
-If you update models, create a migration and review it before opening a pull request.
-
----
-
-## Troubleshooting
-
-See [TROUBLESHOOTING.md](./docs/TROUBLESHOOTING.md) for a full guide covering installation issues, playback problems, permission errors, transcoding, and more.
-
----
-
-## Star History
-
-If you like the project, consider giving it a star. It helps increase visibility and supports continued development.
-
-<a href="https://www.star-history.com/?repos=fireshare-app%2Ffireshare&type=date&legend=top-left">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=fireshare-app/fireshare&type=date&theme=dark&legend=top-left" />
-    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=fireshare-app/fireshare&type=date&legend=top-left" />
-    <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=fireshare-app/fireshare&type=date&legend=top-left" />
-  </picture>
-</a>
-
----
-
-[card-view]: .github/images/card-view.png
-[folders]: .github/images/folders.png
-[folders-game]: .github/images/folders-game.png
-[edit]: .github/images/edit-details.png
-[uploading]: .github/images/uploading.png
+- Fireshare: copyright Shane Israel and the Fireshare contributors
+- Changes in Clipdings: copyright Nico Jeske, 2026

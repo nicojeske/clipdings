@@ -36,13 +36,13 @@ usermod  -o -u "$PUID" appuser
 chown_fail=0
 if ! chown -R appuser:appuser "$DATA_DIRECTORY" 2>/dev/null; then
     warn "Could not chown data directory ($DATA_DIRECTORY) to $PUID:$PGID"
-    warn "Files created by Fireshare may not have the expected ownership"
+    warn "Files created by Clipdings may not have the expected ownership"
     warn "Ensure the container has permissions to access this directory"
     chown_fail=1
 fi
 if ! chown -R appuser:appuser "$PROCESSED_DIRECTORY" 2>/dev/null; then
     warn "Could not chown processed directory ($PROCESSED_DIRECTORY) to $PUID:$PGID"
-    warn "Files created by Fireshare may not have the expected ownership"
+    warn "Files created by Clipdings may not have the expected ownership"
     warn "Ensure the container has permissions to access this directory"
     chown_fail=1
 fi
@@ -59,7 +59,7 @@ for mount_path in "$DATA_DIRECTORY" "$VIDEO_DIRECTORY" "$PROCESSED_DIRECTORY"; d
     fi
 done
 if [ "$missing_mounts" -eq 1 ]; then
-    warn "Fireshare cannot start without /data, /videos, and /processed mounted. Exiting."
+    warn "Clipdings cannot start without /data, /videos, and /processed mounted. Exiting."
     exit 1
 fi
 if [ -n "$IMAGE_DIRECTORY" ] && ! mountpoint -q "$IMAGE_DIRECTORY" 2>/dev/null; then
@@ -150,7 +150,7 @@ export LD_LIBRARY_PATH=/usr/local/nvidia/lib:/usr/local/nvidia/lib64:/usr/local/
 # login cookies with a key published in the repo. Either counts as unset.
 case "$SECRET_KEY" in
     replace_this_with_some_random_string|replace_with_random_string_can_be_anything)
-        warn "SECRET_KEY is still an example value from the Fireshare docs — ignoring it and using a generated key instead."
+        warn "SECRET_KEY is still an example value from the Clipdings docs — ignoring it and using a generated key instead."
         warn "Remove that line from your compose file; a key is generated and kept in /data automatically."
         SECRET_KEY=""
         ;;

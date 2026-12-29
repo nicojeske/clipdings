@@ -192,7 +192,7 @@ export default function RelinkMovedFilesDialog({ open, onClose, alertHandler }) 
   } else if (missingCount === 0 && matches.length === 0) {
     body = (
       <Typography sx={helperTextSx}>
-        Nothing is missing. Every video and image is where Fireshare last saw it.
+        Nothing is missing. Every video and image is where Clipdings last saw it.
       </Typography>
     )
   } else {

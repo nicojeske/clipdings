@@ -17,7 +17,7 @@ def _filesystem_permission_denied(e):
     return Response(
         status=500,
         response="The server was denied access to a file or folder. "
-                 "Fireshare's mounted folders must be writable by the container's PUID/PGID.",
+                 "Clipdings' mounted folders must be writable by the container's PUID/PGID.",
     )
 
 

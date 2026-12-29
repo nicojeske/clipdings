@@ -1,45 +1,7 @@
 name: Bug report
 description: Create a report to help us improve
 labels: [bug]
-assignees:
-  - ShaneIsrael
 body:
-  - type: markdown
-    attributes:
-      value: |
-        # READ FIRST
-
-        If this is a **TrueNAS** related issue, READ BEFORE POSTING.
-
-        I cannot help with TrueNAS related issues. Every single TrueNAS issue that has been posted here has been due to you (the user) not understanding how to properly configure TrueNAS and I am unable to help with that.
-
-        ONLY post a TrueNAS related issue here after having posted on an actual TrueNAS help forum/subreddit/etc. And only then, if they are unable to help solve your issue.
-
-  - type: checkboxes
-    id: acknowledgment
-    attributes:
-      label: Acknowledgment
-      options:
-        - label: I have read the warning above and understand that TrueNAS configuration issues posted without a prior TrueNAS forum post will be closed and I will be banned.
-          required: true
-
-  - type: dropdown
-    id: truenas
-    attributes:
-      label: Is this related to TrueNAS?
-      options:
-        - "No"
-        - "Yes"
-    validations:
-      required: true
-
-  - type: input
-    id: truenas-link
-    attributes:
-      label: TrueNAS forum post link
-      description: If you answered YES above, provide a link to your TrueNAS help forum post about this issue. If no link is provided, you will be banned from the Fireshare GitHub.
-      placeholder: https://forums.truenas.com/t/...
-
   - type: textarea
     id: description
     attributes:
@@ -78,8 +40,8 @@ body:
   - type: input
     id: version
     attributes:
-      label: Fireshare version
-      placeholder: e.g. Fireshare Lite 1.7.9
+      label: Clipdings version
+      placeholder: e.g. 1.22.0
     validations:
       required: true
 

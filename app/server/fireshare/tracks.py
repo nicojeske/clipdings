@@ -186,7 +186,7 @@ class NoTrackFiles(Exception):
 def find_track_files_source(video):
     """The file to cut the Clip's Track files from: the one that plays as "Source", which is the
     crop of a trimmed Clip, else the original. NoTrackFiles when there is none: the Clip has no
-    Tracks, its crop holds only the Mix (it was trimmed by an older Fireshare), or a trim is set
+    Tracks, its crop holds only the Mix (it was trimmed by an older Clipdings), or a trim is set
     and its crop isn't finished. Never the uncut original of a trimmed Clip."""
     if not has_tracks(video):
         raise NoTrackFiles('This Clip has no Tracks.')
@@ -204,7 +204,7 @@ def find_track_files_source(video):
             return path
     except RuntimeError as e:
         raise NoTrackFiles('The file of this Clip is missing or cannot be read.') from e
-    raise NoTrackFiles('The trimmed file of this Clip holds only the Mix, because it was made before Fireshare '
+    raise NoTrackFiles('The trimmed file of this Clip holds only the Mix, because it was made before Clipdings '
                        'kept Tracks. Trim the Clip again to get its Tracks; its uncut source still has them.')
 
 

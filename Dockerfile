@@ -90,7 +90,6 @@ RUN cd ffmpeg-6.1 && \
         --prefix=/usr/local \
         --enable-gpl \
         --enable-version3 \
-        --enable-nonfree \
         --enable-ffnvcodec \
         --enable-libx264 \
         --enable-libx265 \

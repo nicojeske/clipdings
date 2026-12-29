@@ -74,7 +74,7 @@ def on_starting(server):
             os.unlink(sentinel)
         except Exception:
             pass
-    server.log.info("Starting Fireshare")
+    server.log.info("Starting Clipdings")
 
 
 def post_fork(server, worker):
@@ -121,9 +121,9 @@ def worker_exit(server, worker):
 
 def when_ready(server):
     """Called just after the server is started."""
-    server.log.info("Fireshare is ready")
+    server.log.info("Clipdings is ready")
 
 
 def on_reload(server):
     """Called to recycle workers during a reload."""
-    server.log.info("Reloading Fireshare")
+    server.log.info("Reloading Clipdings")

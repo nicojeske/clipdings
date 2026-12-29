@@ -26,7 +26,7 @@ import SnackbarAlert from '../alert/SnackbarAlert'
 import { dialogPaperSx, dialogTitleSx, inputSx, helperTextSx, rowBoxSx } from '../../common/modalStyles'
 
 const NAME_MAX = 64
-const DOCS_URL = 'https://github.com/nicojeske/fireshare/blob/main/docs/ApiTokens.md'
+const DOCS_URL = 'https://github.com/nicojeske/clipdings/blob/main/docs/ApiTokens.md'
 const FIRESYNC_URL = 'https://github.com/fireshare-app/firesync/releases'
 
 // Matches the external links in the Settings panes.

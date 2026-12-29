@@ -101,7 +101,7 @@ const InviteLinkBlock = ({ url, onCopied }) => (
     }}
   >
     <Typography sx={{ fontSize: 12.5, color: '#B2BAC2', mb: 1 }}>
-      Send this link to the new user. It works once and expires in 7 days. Fireshare cannot show it
+      Send this link to the new user. It works once and expires in 7 days. Clipdings cannot show it
       again — reissue a new link if it gets lost.
     </Typography>
     <Stack direction="row" spacing={1} alignItems="center">
@@ -655,7 +655,7 @@ const UserManagement = () => {
 
                 {form.mode === 'invite' ? (
                   <Typography sx={{ fontSize: 12.5, color: '#B2BAC2' }}>
-                    Fireshare generates a one-time link for you to pass on. You never see their
+                    Clipdings generates a one-time link for you to pass on. You never see their
                     password.
                   </Typography>
                 ) : (

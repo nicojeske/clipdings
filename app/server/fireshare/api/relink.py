@@ -1,4 +1,4 @@
-"""Relink media that was moved on disk outside Fireshare.
+"""Relink media that was moved on disk outside Clipdings.
 
 A library scan deliberately does not follow a file that turns up at a new path:
 it marks the old record missing and leaves the new file alone, because a file

@@ -177,7 +177,7 @@ def mfa_setup():
     current_user.totp_secret = secret
     db.session.commit()
 
-    otpauth_url = pyotp.totp.TOTP(secret).provisioning_uri(name=current_user.username, issuer_name='Fireshare')
+    otpauth_url = pyotp.totp.TOTP(secret).provisioning_uri(name=current_user.username, issuer_name='Clipdings')
     png = io.BytesIO()
     qrcode.make(otpauth_url).save(png, format='PNG')
     qr_data_uri = 'data:image/png;base64,' + base64.b64encode(png.getvalue()).decode('ascii')
@@ -254,7 +254,7 @@ def loggedin():
             # per server start for each new version. _version_parts only accepts
             # digits and dots, so the version is safe in a file name.
             if claim_sentinel(f"fireshare_update_notice_{latest_version}"):
-                current_app.logger.info(f"A new version of Fireshare is available! You have v{local_version}, latest is v{latest_version}.")
+                current_app.logger.info(f"A new version of Clipdings is available! You have v{local_version}, latest is v{latest_version}.")
             is_dev = current_app.config.get('ENVIRONMENT') == 'dev'
             release_is_old_enough = is_dev
             if not is_dev:

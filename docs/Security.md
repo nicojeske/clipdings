@@ -48,20 +48,20 @@ Login IP whitelist active with 3 entries (1 trusted proxy hops)
 ### How the client IP is determined
 
 Requests pass through the bundled nginx before reaching the app, so the real client address travels in
-`X-Forwarded-For`. Fireshare counts **trusted proxy hops from the right-hand end** of that header.
+`X-Forwarded-For`. Clipdings counts **trusted proxy hops from the right-hand end** of that header.
 Entries added by proxies you control are trusted; anything the client sent itself is ignored, so the
 whitelist can't be bypassed by spoofing the header.
 
 | Your setup                                                            | Value |
 | --------------------------------------------------------------------- | ----- |
-| Clients reach the Fireshare container directly                        | `1` |
-| Clients → your reverse proxy (Traefik, NPM, Caddy, ...) → Fireshare | `2` |
-| Clients → Cloudflare → your reverse proxy → Fireshare              | `3` |
+| Clients reach the Clipdings container directly                        | `1` |
+| Clients → your reverse proxy (Traefik, NPM, Caddy, ...) → Clipdings | `2` |
+| Clients → Cloudflare → your reverse proxy → Clipdings              | `3` |
 
 Each chained proxy adds one:
 
 ```
-client ──> your reverse proxy ──> bundled nginx ──> Fireshare app
+client ──> your reverse proxy ──> bundled nginx ──> Clipdings app
                 (hop 2)               (hop 1)
 ```
 
@@ -75,18 +75,18 @@ header with it (Nginx Proxy Manager's default). Both yield the same chain.
 
 ### Don't whitelist your own public IP
 
-Your home public IP is what your router presents *outbound*, so it's never the source Fireshare sees:
+Your home public IP is what your router presents *outbound*, so it's never the source Clipdings sees:
 
 - **From inside your LAN** — hairpin NAT rewrites the source to the router's LAN address (e.g.
   `192.168.0.1`), so every local device appears as that single IP.
 - **From outside** — you arrive on whatever network you're using (cellular, work), not your home IP.
 
-Whitelist the LAN or VPN ranges you actually connect from. For roaming access, put Fireshare behind a
+Whitelist the LAN or VPN ranges you actually connect from. For roaming access, put Clipdings behind a
 VPN and whitelist the tunnel subnet — e.g. `100.64.0.0/10` for Tailscale — instead of chasing public
-addresses. Keep reaching Fireshare through your reverse proxy over the tunnel; connecting to the
+addresses. Keep reaching Clipdings through your reverse proxy over the tunnel; connecting to the
 container directly changes the hop count.
 
-### Finding the IP Fireshare sees
+### Finding the IP Clipdings sees
 
 Blocked login attempts log the derived address:
 
@@ -154,7 +154,7 @@ with its password alone, and MFA can be set up again from Settings.
 
 - **The demo account is excluded.**
 - **Sessions are signed with the instance's session key**, including the short-lived state between the
-  password and code steps. Fireshare generates and persists one for you — see
+  password and code steps. Clipdings generates and persists one for you — see
   [The session signing key](#the-session-signing-key).
 - Codes validate with a ±30 second tolerance, so keep the server and phone clocks reasonably accurate.
 
@@ -162,7 +162,7 @@ with its password alone, and MFA can be set up again from Settings.
 
 ## Cookies and cross-origin access
 
-Fireshare serves its own frontend, so the browser calls the API from the same origin it loaded the page
+Clipdings serves its own frontend, so the browser calls the API from the same origin it loaded the page
 from. The defaults assume exactly that, and **a normal deployment needs nothing here.**
 
 | Variable         | Description                                                                                                     | Default     |
@@ -172,7 +172,7 @@ from. The defaults assume exactly that, and **a normal deployment needs nothing 
 
 ### Cross-origin requests (`CORS_ORIGINS`)
 
-Unset, the API answers no cross-origin request. This is what you want when Fireshare serves its own
+Unset, the API answers no cross-origin request. This is what you want when Clipdings serves its own
 frontend: the page and the API share an origin, so nothing is cross-origin in the first place.
 
 Set it only if the frontend is served from somewhere else — a separate dev server, or a frontend hosted
@@ -215,7 +215,7 @@ links working when you are already signed in.)
 off: plenty of instances are reached over plain HTTP on a LAN, and a `Secure` cookie is simply never
 sent over HTTP, so defaulting it on would leave those users unable to log in at all.
 
-**Set it to `true` if you reach Fireshare over HTTPS** — directly, or through a reverse proxy that
+**Set it to `true` if you reach Clipdings over HTTPS** — directly, or through a reverse proxy that
 terminates TLS:
 
 ```yaml
@@ -229,11 +229,11 @@ environment:
 
 ### The session signing key
 
-Login cookies are signed with a per-instance key. You do not need to set one: Fireshare generates a
+Login cookies are signed with a per-instance key. You do not need to set one: Clipdings generates a
 random key on first start and saves it to `/data/.secret_key`, so it survives restarts and upgrades and
 sessions stay valid across them.
 
-Set `SECRET_KEY` yourself only if several Fireshare containers have to share sessions, in which case
+Set `SECRET_KEY` yourself only if several Clipdings containers have to share sessions, in which case
 give them all the same long random value:
 
 ```sh
@@ -243,7 +243,7 @@ python3 -c "import secrets; print(secrets.token_hex(32))"
 > **Don't paste an example value from any documentation, including this repo's.** A signing key is only
 > worth anything while it is secret to your instance — a value published anywhere is a value anyone can
 > sign a cookie with. Older compose files and README examples shipped with a placeholder filled in; if
-> yours still has one, delete the line and let Fireshare generate its own. Those published placeholders
+> yours still has one, delete the line and let Clipdings generate its own. Those published placeholders
 > are refused on startup and replaced with a generated key, which signs out existing sessions once.
 
 ---

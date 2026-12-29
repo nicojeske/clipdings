@@ -85,8 +85,8 @@ const isValidJson = (str) => {
 }
 const jsonPlaceholder = `#Example JSON Data:
 {
-  "title": "Fireshare",
-  "body": "New Fireshare Video Uploaded!",
+  "title": "Clipdings",
+  "body": "New Clipdings Video Uploaded!",
   "type": "info" 
 }`
 
@@ -1208,7 +1208,7 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
                 <Stack spacing={2} sx={{ maxWidth: 500, pt: 2 }}>
                   <Typography variant="body2" color="text.secondary">
                     Transcoding will convert your videos to multiple quality levels to allow for additional quality
-                    selection options when streaming from Fireshare.
+                    selection options when streaming from Clipdings.
                   </Typography>
                   {!transcodingStatus.enabled ? (
                     <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
@@ -1825,7 +1825,7 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
                             This hashes every file that is not indexed where it sits to find where they went.
                           </>
                         ) : (
-                          'Finds videos and images that were moved on disk outside Fireshare and points their records at the new location. Nothing is currently missing.'
+                          'Finds videos and images that were moved on disk outside Clipdings and points their records at the new location. Nothing is currently missing.'
                         )}
                       </Typography>
                     </>

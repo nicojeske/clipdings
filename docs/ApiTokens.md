@@ -1,7 +1,7 @@
 # API Tokens
 
 API tokens let a script, a capture box, or any other tool push videos and
-images into Fireshare without a password and without a browser session. They
+images into Clipdings without a password and without a browser session. They
 also let such a tool, SteamReplay for one, read and correct the transcripts of
 the clips its owner may review (see [Reading and correcting transcripts](#reading-and-correcting-transcripts)),
 and the token of an admin's account sends and judges [Lore Suggestions](#lore-suggestions).
@@ -21,7 +21,7 @@ Any account with the **Upload** permission (and every administrator) can make on
 **Settings → Security → API Tokens → Create token**
 
 Name it after the machine or tool that will use it, so you know which one to
-revoke later. The secret is shown **once**, on creation — Fireshare stores only a
+revoke later. The secret is shown **once**, on creation — Clipdings stores only a
 sha256 of it and cannot show it again. If you lose it, regenerate the token to get
 a new secret; the old one stops working immediately.
 
@@ -70,9 +70,9 @@ extension — `mp4`, `m4v`, `mov`, `webm` for video; `jpg`, `jpeg`, `png`, `webp
 | Field | Required | Description |
 | --- | --- | --- |
 | `file` | yes | The media to upload. |
-| `title` | no | Title for the item. Without it, Fireshare uses the filename. |
+| `title` | no | Title for the item. Without it, Clipdings uses the filename. |
 | `folder` | no | Destination folder under the media root. Defaults to the configured upload folder. |
-| `game_id` | no | Fireshare game id to link the upload to. |
+| `game_id` | no | Clipdings game id to link the upload to. |
 | `game` | no | Game *name*, matched case-insensitively against games already in the library. Ignored when `game_id` is given; a name that matches nothing is a 400. |
 | `tag_ids` | no | Comma-separated tag ids. |
 | `lastModified` | no | The file's original modified time, in milliseconds since the epoch. When the file carries no date in its metadata or its name, the item is dated by this instead of the moment the upload finished. Missing or future values are ignored. |
@@ -109,7 +109,7 @@ A successful upload returns `201` and describes where the file landed:
 `video_id` is the id the new video will have in the library; an image upload
 doesn't carry it.
 
-`accepted` rather than `complete`: the file is on disk and Fireshare has started
+`accepted` rather than `complete`: the file is on disk and Clipdings has started
 scanning it in the background, exactly as it does for a browser upload. The item
 appears in the library once that finishes.
 
@@ -129,7 +129,7 @@ when the upload goes through a shared account. Get the ids from `persons` in the
 
 The field is ignored for images and for clips without Tracks: there the Recorder
 is always the Person linked to the uploading account. It adds no tag to the clip.
-A Fireshare older than this field ignores it.
+A Clipdings older than this field ignores it.
 
 ### Highlight Compilations
 
@@ -215,7 +215,7 @@ resumed by sending the chunks that were never accepted.
 
 Two things end a set early, and both look the same from outside: the daily sweep
 catching an upload that took longer than that, and anything that clears the media
-directory underneath Fireshare. Either way the `received` count in the `202` drops
+directory underneath Clipdings. Either way the `received` count in the `202` drops
 below what you have sent, which is the signal to discard the `checkSum` and start
 the file again.
 
@@ -300,7 +300,7 @@ been deleted is accepted. Read the list again before relying on an id you stored
 earlier.
 
 An instance older than this field doesn't send `tags` at all, which is not the
-same as having no tags. Treat a missing key as "this Fireshare can't list tags".
+same as having no tags. Treat a missing key as "this Clipdings can't list tags".
 
 ### Persons
 
@@ -309,11 +309,11 @@ who was recording as the upload's `recorder_id`. Every token that may upload see
 all of them.
 
 An instance older than this field doesn't send `persons` at all. Treat a missing
-key as "this Fireshare can't be told who was recording".
+key as "this Clipdings can't be told who was recording".
 
 ### Folder rules
 
-`folder_rules` is the folder-to-game mapping Fireshare uses when scanning: media
+`folder_rules` is the folder-to-game mapping Clipdings uses when scanning: media
 found in a listed folder is tagged with that folder's game.
 
 ```json
@@ -326,7 +326,7 @@ found in a listed folder is tagged with that folder's game.
 ```
 
 A tool deciding where to put an upload can read it the other way round: send a
-clip to the folder its game already owns and Fireshare tags it on the way in,
+clip to the folder its game already owns and Clipdings tags it on the way in,
 without the upload having to name a game at all. Rules pointing at a game that
 no longer exists are left out, since there is nothing a caller could do with
 them.
@@ -341,7 +341,7 @@ GET /api/upload/token/exists?image_id=<hex>
 ```
 
 Pass exactly one of the two; passing both or neither is a `400`. Either id is the
-identity Fireshare uses everywhere else: an **xxh3_128 hexdigest of the first
+identity Clipdings uses everywhere else: an **xxh3_128 hexdigest of the first
 16 MB** of the file, 32 hex characters, exactly as `util.video_id` and
 `util.image_id` compute it. Anything else is a `400`.
 
@@ -370,7 +370,7 @@ curl "https://fireshare.example.com/api/upload/token/exists?video_id=$ID" \
 
 An image answers the same shape with `image_id` and an `/i/` url. Either kind
 answers `{"exists": false}` when nothing matches, and also when the row exists but
-its file is missing from disk: that upload is a restore, and Fireshare wants it.
+its file is missing from disk: that upload is a restore, and Clipdings wants it.
 Asking for an `image_id` on an instance with images turned off is a `503`.
 
 Worth doing before every upload, not just a large one, and especially before
@@ -472,7 +472,7 @@ A save can be refused with `409`, and then stores nothing:
 
 A save without the `revision` key is never refused as outdated; the last one wins. One without the
 `transcription` key is never refused as `transcript_outdated`: when the clip was transcribed again
-meanwhile, your words replace the new transcript. Fireshare then has to tell by the labels whether
+meanwhile, your words replace the new transcript. Clipdings then has to tell by the labels whether
 they are from the Tracks or from the Mix (`made_from`), and takes them for the Mix's in doubt, for
 example when nobody is `mic` any more. So send it.
 
@@ -527,7 +527,7 @@ with no scribe step. `review_state` is `awaiting_review`, `reviewed` or `skipped
 or `null` for a clip with no review state yet. A browser session may call it too.
 
 `token_queue` says that this server has the queue and the review video below for API
-tokens. It is there whatever the ids, also for `{"video_ids": []}`. A Fireshare without it
+tokens. It is there whatever the ids, also for `{"video_ids": []}`. A Clipdings without it
 has neither (and answers `401` to a token on the queue), so ask before calling them.
 
 ### The queue of clips awaiting review
@@ -562,7 +562,7 @@ curl -OJ https://fireshare.example.com/api/clips/0a1b2c3d4e5f/review-video \
   -H "Authorization: Bearer fsk_your_token_here"
 ```
 
-Fireshare chooses the file, so that its second 0 is always second 0 of the transcript:
+Clipdings chooses the file, so that its second 0 is always second 0 of the transcript:
 
 * an untrimmed clip: the 720p copy, else the 1080p copy, else the 480p copy, else the original;
 * a trimmed clip: always the uncut original, because the copies are cut from the trim.
@@ -603,7 +603,7 @@ A report counts for 2 minutes. Repeat it every 30 seconds without `only_if_free`
 the clip is open, and send the `DELETE` when it closes. There is one report per clip and
 account: leaving on one computer withdraws it for the other until that one renews.
 
-The queue has the same `reviewing` list on every entry. A Fireshare that sends
+The queue has the same `reviewing` list on every entry. A Clipdings that sends
 `token_queue` has these routes too.
 
 ### Identifying voices
@@ -838,7 +838,7 @@ The keys of an item:
 * `parts`: `kind`, `name` (at most 200 characters), `explanation` (required, except for a `word`),
   `spellings`, `misheard`, `person_ids`. No misheard spelling may also be a spelling. A list is
   always the whole new list.
-* `clips`: `source` is `speech`, `title` or `summary`. `time` may be left out: Fireshare finds the
+* `clips`: `source` is `speech`, `title` or `summary`. `time` may be left out: Clipdings finds the
   second of a speech quote itself, and with several it takes the one nearest to `time`.
 * `words`: a human's own words. `origin` is `brief`, `review_note` or `caption`. `written_at` is
   an ISO time with a UTC offset. `compilation`, `written_at` and `video_id` may be left out or
@@ -982,9 +982,9 @@ for anything automated.
 
 * Treat a token like a password. Anyone holding it can upload as you.
 * Give each tool its own token, so revoking one does not break the others.
-* Fireshare never logs the secret. It logs the visible prefix (`fsk_xxxxxxxx`)
+* Clipdings never logs the secret. It logs the visible prefix (`fsk_xxxxxxxx`)
   when a token is created, regenerated, or deleted.
-* Serve Fireshare over HTTPS if tokens cross a network you do not control — a
+* Serve Clipdings over HTTPS if tokens cross a network you do not control — a
   bearer token in a plain HTTP request is readable in transit.
 * Regenerate immediately if a token may have leaked; the old secret dies the
   moment the new one is issued.

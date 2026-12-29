@@ -55,8 +55,8 @@ DEFAULT_CONFIG = {
     "discord_login_disable_on_leave": False,
   },
   "rss_config": {
-    "title": "Fireshare Feed",
-    "description": "Latest videos from Fireshare"
+    "title": "Clipdings Feed",
+    "description": "Latest videos from Clipdings"
   },
   "transcoding": {
     "encoder_preference": "auto",

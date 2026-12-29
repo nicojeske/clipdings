@@ -15,8 +15,8 @@ from flask import current_app
 from fireshare import logger, util
 from fireshare.models import Video, VideoInfo, VideoTagLink, VideoGameLink, CustomTag
 
-AVATAR_URL = "https://github.com/fireshare-app/fireshare/raw/develop/app/client/src/assets/logo_square.png"
-DEFAULT_COLOR = 0xF26A21  # Fireshare orange
+AVATAR_URL = "https://github.com/nicojeske/clipdings/raw/main/app/client/src/assets/logo_square.png"
+DEFAULT_COLOR = 0xF26A21  # orange
 DISCORD_ID_RE = re.compile(r"^\d{17,20}$")
 MIN_UPLOAD_LIMIT_MB = 20
 
@@ -284,7 +284,7 @@ def build_video_message(video, info, config, domain, preview_path=None, attach=F
         "url": watch_url,
         "color": next((c for c in (_parse_color(t.color) for t in tags) if c is not None), DEFAULT_COLOR),
         "fields": fields,
-        "footer": {"text": "Fireshare"},
+        "footer": {"text": "Clipdings"},
     }
     if info.description:
         desc = info.description.strip()
@@ -307,13 +307,13 @@ def build_video_message(video, info, config, domain, preview_path=None, attach=F
         content_lines.append(_direct_video_url(video, info, base, preview_path) or watch_url)
 
     payload = {
-        "username": "Fireshare",
+        "username": "Clipdings",
         "avatar_url": AVATAR_URL,
         "content": "\n".join(content_lines),
         "embeds": [embed],
         "components": [{
             "type": 1,
-            "components": [{"type": 2, "style": 5, "label": "Watch on Fireshare", "emoji": {"name": "▶️"}, "url": watch_url}],
+            "components": [{"type": 2, "style": 5, "label": "Watch on Clipdings", "emoji": {"name": "▶️"}, "url": watch_url}],
         }],
         # Never let titles/descriptions ping @everyone or arbitrary users.
         "allowed_mentions": {"parse": [], "users": users, "roles": roles},
@@ -335,7 +335,7 @@ def build_tag_ping_message(video, info, tag_ids, config, domain):
     title = (info.title or "a clip").replace("*", "\\*")
     verb = "were" if len(users) + len(roles) > 1 else "was"
     return {
-        "username": "Fireshare",
+        "username": "Clipdings",
         "avatar_url": AVATAR_URL,
         # Angle brackets suppress a second preview of the same video.
         "content": f"🔔 {_mention_text(users, roles)} {verb} tagged in **{title}** — <{watch_url}>",
@@ -481,14 +481,14 @@ def send_test_message(webhook_url, config=None, domain=None):
         if result is not None:
             return result
     payload = {
-        "username": "Fireshare",
+        "username": "Clipdings",
         "avatar_url": AVATAR_URL,
         "content": "",
         "embeds": [{
-            "title": "Fireshare test message",
+            "title": "Clipdings test message",
             "description": "Discord notifications are working. New public videos will be posted here.",
             "color": DEFAULT_COLOR,
-            "footer": {"text": "Fireshare"},
+            "footer": {"text": "Clipdings"},
         }],
         "allowed_mentions": {"parse": []},
     }

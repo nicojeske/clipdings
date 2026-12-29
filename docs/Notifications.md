@@ -1,12 +1,12 @@
 ## Notifications
 
-Fireshare supports notifications when a new video is uploaded, with two integration options: **Discord** and a **Generic Webhook**.
+Clipdings supports notifications when a new video is uploaded, with two integration options: **Discord** and a **Generic Webhook**.
 
 ---
 
 ### Discord
 
-Since gaming and Discord go hand-in-hand, Fireshare includes a dedicated Discord integration. When a new video is uploaded, it will automatically send a notification to the Discord channel of your choice.
+Since gaming and Discord go hand-in-hand, Clipdings includes a dedicated Discord integration. When a new video is uploaded, it will automatically send a notification to the Discord channel of your choice.
 
 **Setup:** Add the webhook URL for the Discord channel you want notifications sent to.
 
@@ -23,7 +23,7 @@ Only **public** videos are posted, and each video is posted once. A video that s
 
 When transcoding is enabled, the post is sent once the video's transcode has finished.
 
-The post contains a card with the title, game, length, quality, tags and uploader, and a **Watch on Fireshare** button. The title and button open the watch page, which plays the original file. The card uses the color of the video's first colored tag.
+The post contains a card with the title, game, length, quality, tags and uploader, and a **Watch on Clipdings** button. The title and button open the watch page, which plays the original file. The card uses the color of the video's first colored tag.
 
 #### Video preview
 
@@ -71,7 +71,7 @@ The keys of `discord_tag_mentions` are tag IDs.
 
 ### Lore Suggestions on Discord
 
-When an agent sends [Lore Suggestions](ApiTokens.md#lore-suggestions), Fireshare can tell the admins on Discord that they wait. This has a webhook of its own, **Discord Webhook URL for Lore Suggestions** on the Integrations page, below the one for new videos. While it is empty, no message is sent. Nothing about lore ever goes to the webhook for new videos.
+When an agent sends [Lore Suggestions](ApiTokens.md#lore-suggestions), Clipdings can tell the admins on Discord that they wait. This has a webhook of its own, **Discord Webhook URL for Lore Suggestions** on the Integrations page, below the one for new videos. While it is empty, no message is sent. Nothing about lore ever goes to the webhook for new videos.
 
 > The message shows every explanation in full, private facts included, and Discord stores it. Use a channel that only admins can read.
 
@@ -95,13 +95,13 @@ By default a notification goes out as soon as a new video is added, while its lo
 
 Turn on **Wait for transcodes to finish** on the Integrations page to hold each notification until that video's transcodes are done. It applies to both the Discord and the Generic Webhook, and only takes effect when transcoding is enabled (`ENABLE_TRANSCODING=true`) and **Automatically transcode new videos** is on. Otherwise there is nothing to wait for and notifications go out right away.
 
-If a transcode fails, the notification is still sent once Fireshare has finished trying that video.
+If a transcode fails, the notification is still sent once Clipdings has finished trying that video.
 
 ---
 
 ### Generic Webhook
 
-For any notification service that supports HTTP POST requests with a JSON payload, you can use the Generic Webhook integration. This allows Fireshare to send notifications to virtually any platform that supports webhooks.
+For any notification service that supports HTTP POST requests with a JSON payload, you can use the Generic Webhook integration. This allows Clipdings to send notifications to virtually any platform that supports webhooks.
 
 **Setup:** You will need to provide two things:
 1. The **POST URL** for your service's webhook endpoint
@@ -112,14 +112,14 @@ Enter valid JSON into the "Generic Webhook JSON Payload" field on the Integratio
 **Example payload:**
 ```json
 {
-    "Title": "Fireshare",
-    "message": "New Video Uploaded to Fireshare"
+    "Title": "Clipdings",
+    "message": "New Video Uploaded to Clipdings"
 }
 ```
 
 #### Placeholders
 
-You can include details of the new video in your notification with placeholders. Put them anywhere inside a string in your JSON payload, wrapped in double square brackets, and Fireshare replaces each one with the video's value before sending.
+You can include details of the new video in your notification with placeholders. Put them anywhere inside a string in your JSON payload, wrapped in double square brackets, and Clipdings replaces each one with the video's value before sending.
 
 | Placeholder | Replaced with |
 | --- | --- |
@@ -143,7 +143,7 @@ Videos found by a library scan are credited to the admin account, so `[[uploader
 }
 ```
 
-**What Fireshare will send to your service:**
+**What Clipdings will send to your service:**
 ```json
 {
     "Title": "That \"impossible\" flank",
@@ -158,18 +158,18 @@ The **Test Webhook** button on the Integrations page fills the placeholders with
 
 JSON payloads use key/value pairs where strings are wrapped in quotes. Keep the following in mind:
 
-- **GUI:** If you are pasting the payload through the Fireshare UI, just choose either single `'` or double `"` quotes for your strings — Fireshare will handle the rest.
+- **GUI:** If you are pasting the payload through the Clipdings UI, just choose either single `'` or double `"` quotes for your strings — Clipdings will handle the rest.
 - **Docker ENV:** You must use one type of quote to wrap the entire value, and the other type for the internal JSON strings.
 
 **Docker ENV example:**
 ```
-GENERIC_WEBHOOK_PAYLOAD='{"Title": "Fireshare", "message": "New Video Uploaded to Fireshare [[video_url]]"}'
+GENERIC_WEBHOOK_PAYLOAD='{"Title": "Clipdings", "message": "New Video Uploaded to Clipdings [[video_url]]"}'
 # Note: this must be a single line
 ```
 
 **Full Docker ENV example:**
 ```
 GENERIC_WEBHOOK_URL='https://webhook.com/at/endpoint12345'
-GENERIC_WEBHOOK_PAYLOAD='{"Title": "Fireshare", "message": "New Video Uploaded to Fireshare [[video_url]]"}'
+GENERIC_WEBHOOK_PAYLOAD='{"Title": "Clipdings", "message": "New Video Uploaded to Clipdings [[video_url]]"}'
 # Both ENV variables must be set for the Generic Webhook to work
 ```

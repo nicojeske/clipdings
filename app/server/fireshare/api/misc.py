@@ -50,7 +50,7 @@ def _fetch_releases():
 
     try:
         response = http_requests.get(
-            'https://api.github.com/repos/fireshare-app/fireshare/releases',
+            'https://api.github.com/repos/nicojeske/clipdings/releases',
             headers={'Accept': 'application/vnd.github.v3+json'},
             params={'per_page': 10},
             timeout=10
@@ -205,8 +205,8 @@ def rss_feed():
     # Load custom RSS config if it exists
     paths = current_app.config['PATHS']
     config_path = paths['data'] / 'config.json'
-    rss_title = "Fireshare Feed"
-    rss_description = "Latest videos from Fireshare"
+    rss_title = "Clipdings Feed"
+    rss_description = "Latest videos from Clipdings"
     if config_path.exists():
         try:
             with config_path.open() as f:

@@ -1,6 +1,8 @@
-# Fireshare (fork)
+# Clipdings
 
-This is the `nicojeske/fireshare` fork of `fireshare-app/fireshare`. Claude works only on the fork: issues, PRs, comments and pushes go to `nicojeske/fireshare`, and upstream is never read or written through `gh` or the web. Every `gh` call passes `--repo nicojeske/fireshare`. The only upstream access is `git fetch`/`merge` from the `upstream` remote, for the upstream sync (see the `resolve-upstream-conflicts` skill). `.claude/hooks/guard-fork-only.py` enforces this.
+`nicojeske/clipdings` is an independent project that started as a fork of `fireshare-app/fireshare` (GPL-3.0, so the license and the authors' credit stay). Upstream is no longer merged. Claude works only on this repo: issues, PRs, comments and pushes go to `nicojeske/clipdings`, and upstream is never read or written through `gh` or the web. Every `gh` call passes `--repo nicojeske/clipdings`. `.claude/hooks/guard-fork-only.py` enforces this.
+
+The name is "Clipdings" wherever a user reads it. Internals keep `fireshare`: the Python package and CLI, `X-Fireshare-*` headers, environment variables, volume paths and the database.
 
 ## Agent skills
 
@@ -12,7 +14,7 @@ This overrides any text format a skill prescribes. The `grilling` skill's ‚ùì/‚û
 
 ### Issue tracker
 
-Issues live in GitHub Issues on the fork `nicojeske/fireshare`, never upstream. See `docs/agents/issue-tracker.md`.
+Issues live in GitHub Issues on `nicojeske/clipdings`, never upstream. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 

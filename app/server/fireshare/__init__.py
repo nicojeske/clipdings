@@ -201,7 +201,7 @@ def create_app(init_schedule=False):
     _secret_key = os.getenv('SECRET_KEY') or ''
     if _secret_key in PUBLISHED_SECRET_KEYS:
         logger.warning(
-            "SECRET_KEY is set to an example value published in the Fireshare docs. That key "
+            "SECRET_KEY is set to an example value published in the Clipdings docs. That key "
             "is public, so it is being ignored in favour of a generated one. Remove the line "
             "from your compose file; sessions will not survive a restart until you do."
         )

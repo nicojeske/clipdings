@@ -1,6 +1,6 @@
 # Users, Permissions, and Profiles
 
-Fireshare supports multiple user accounts. An administrator creates them, grants
+Clipdings supports multiple user accounts. An administrator creates them, grants
 each one a set of permissions, and every account gets a shareable profile page
 listing what they uploaded.
 
@@ -82,13 +82,13 @@ want to.
 Choose a username, pick a preset or individual permissions, and choose how the
 person gets their password:
 
-- **Send a setup link** (recommended) — Fireshare generates a one-time link you
+- **Send a setup link** (recommended) — Clipdings generates a one-time link you
   copy and hand over. You never see or choose their password. The link expires
   after 7 days and works once.
 - **Set a password now** — you type an initial password. The account is flagged
   to require a change at next sign-in.
 
-Fireshare has no mail server, so setup links are copied from the dialog rather
+Clipdings has no mail server, so setup links are copied from the dialog rather
 than emailed.
 
 Usernames may contain letters, numbers, dots, dashes, and underscores, must be
@@ -102,7 +102,7 @@ Anyone can change their own password under **Settings → Security**. Changing i
 requires the current password.
 
 An account created with a password an administrator typed is asked to replace it
-the first time it signs in, before the rest of Fireshare becomes available.
+the first time it signs in, before the rest of Clipdings becomes available.
 
 An administrator can reset someone's password, or issue a fresh setup link, from
 **Settings → Users**. An administrator can also clear a stuck two-factor
@@ -117,7 +117,7 @@ previews properly when pasted into Discord or similar.
 What a visitor sees:
 
 - **Anyone with the link** sees only that account's **public** uploads. Private
-  media stays link-only, exactly as it does everywhere else in Fireshare.
+  media stays link-only, exactly as it does everywhere else in Clipdings.
 - **The account owner** always sees their own private uploads on their profile.
 - **Other signed-in users** need `view_private` to see someone else's private
   uploads.
@@ -209,7 +209,7 @@ same treatment.
 
 ## Guardrails
 
-Fireshare refuses, server-side, to:
+Clipdings refuses, server-side, to:
 
 - remove administrator access from the last enabled administrator,
 - disable or delete the last enabled administrator,
@@ -223,7 +223,7 @@ and any "remember me" cookie.
 ## Sign in with Discord
 
 Members of your Discord server can sign in with their Discord account instead of a
-password. A Fireshare account is created for them the first time they sign in, so
+password. A Clipdings account is created for them the first time they sign in, so
 you don't hand out passwords or create accounts by hand.
 
 ### Setup
@@ -239,7 +239,7 @@ you don't hand out passwords or create accounts by hand.
    - choose the permission preset for new accounts (Contributor by default),
    - tick **Enable**, then save.
 
-The login page then shows a **Sign in with Discord** button. Fireshare asks Discord
+The login page then shows a **Sign in with Discord** button. Clipdings asks Discord
 for the `identify` and `guilds.members.read` scopes and only keeps the Discord user
 ID. The access token is revoked straight after sign-in.
 
@@ -268,20 +268,20 @@ API tokens keep working until it is disabled by hand.
 
 LDAP authentication is gone. Every account is a local account.
 
-To make sure the change is never a surprise, Fireshare **refuses to start**
+To make sure the change is never a surprise, Clipdings **refuses to start**
 while any `LDAP_*` variable is still set, and it does this before touching the
 database. Removing those variables is how you confirm the upgrade:
 
 ```
 LDAP has been discontinued
 ---------------------------------------------------------------------
-LDAP authentication has been removed from Fireshare in this version
+LDAP authentication has been removed from Clipdings in this version
 and all later versions. This instance still has an LDAP
-configuration, so Fireshare has not started and your database has
+configuration, so Clipdings has not started and your database has
 not been modified.
 ```
 
-Remove the variables from your compose file and start Fireshare again. On that
+Remove the variables from your compose file and start Clipdings again. On that
 first start, each directory account is converted to a local account:
 
 - Uploads, profile, display name and permissions are kept. Nothing is deleted,

@@ -441,7 +441,7 @@ function MainNavbar({
                   flex: 1,
                 }}
               >
-                Fireshare
+                Clipdings
               </Typography>
               <IconButton
                 onClick={handleDrawerCollapse}

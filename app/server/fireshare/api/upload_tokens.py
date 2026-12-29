@@ -193,7 +193,7 @@ def _token_from_request():
     """The raw token presented by the caller, or None.
 
     Headers only. A token in a query string would be written to the access log of
-    every proxy in front of Fireshare and to the caller's shell history.
+    every proxy in front of Clipdings and to the caller's shell history.
     """
     header = request.headers.get('Authorization', '')
     if header[:7].lower() == 'bearer ':
@@ -436,7 +436,7 @@ def delete_upload_token(token_id):
 def _resolve_game_id(game_id):
     """The game to link the upload to, from `game_id` or a `game` name.
 
-    A machine usually knows the game as a name, not as a Fireshare row id, so the
+    A machine usually knows the game as a name, not as a Clipdings row id, so the
     name is accepted as well. It only ever resolves an existing game — creating
     one from an upload would let a token fill the library with typos.
     """
@@ -612,7 +612,7 @@ def token_upload(token_user):
       file      the media (required); the extension decides video or image
       title     optional title for the item
       folder    optional destination folder under the media root
-      game_id   optional Fireshare game id, or
+      game_id   optional Clipdings game id, or
       game      optional game name, resolved against existing games
       tag_ids   optional comma-separated tag ids
       lastModified  optional original modified time, ms since the epoch; the
@@ -925,7 +925,7 @@ def token_upload_exists(token_user):
     """Whether a file is already in the library, before anything is uploaded.
 
     Pass exactly one of `video_id` or `image_id`. Both are the same identity the
-    rest of Fireshare uses: an xxh3_128 hexdigest of the first 16 MB of the file,
+    rest of Clipdings uses: an xxh3_128 hexdigest of the first 16 MB of the file,
     as `util.video_id` and `util.image_id` compute it — so a tool that can hash
     its own file locally can ask first and skip the transfer entirely.
 

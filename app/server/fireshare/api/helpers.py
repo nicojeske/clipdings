@@ -428,7 +428,7 @@ def viewer_sees_private():
 
     This governs *discovery* — feeds, folder and tag listings, game pages, and
     profiles. Direct access by id is deliberately not gated on it: "private" in
-    Fireshare means link-only, so anyone holding a share link can still open that
+    Clipdings means link-only, so anyone holding a share link can still open that
     one item. Without the view_private permission a signed-in account simply sees
     the same listings an anonymous visitor does.
     """

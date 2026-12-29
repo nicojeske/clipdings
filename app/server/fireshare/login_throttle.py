@@ -5,7 +5,7 @@ front of it had none, so a known username — most usefully the default `admin` 
 application itself warns operators to change — could be guessed at as fast as the
 server would answer.
 
-Counters live in process memory. Fireshare runs as a single server process per
+Counters live in process memory. Clipdings runs as a single server process per
 instance, so that is enough here and keeps both a rate-limiting dependency and the
 shared store it would normally want out of the deployment. The cost is that
 counters reset if the process restarts, which an attacker cannot force.

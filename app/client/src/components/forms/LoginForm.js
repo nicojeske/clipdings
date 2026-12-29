@@ -199,11 +199,11 @@ const LoginForm = function () {
 
       {/* Header */}
       <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', mb: 4 }}>
-        <Box component="img" src={logo} alt="Fireshare logo" sx={{ height: 56, mb: 2 }} />
+        <Box component="img" src={logo} alt="Clipdings logo" sx={{ height: 56, mb: 2 }} />
         <Typography
           sx={{ fontWeight: 700, fontSize: 26, color: 'white', letterSpacing: '-0.01em', mb: 0.5 }}
         >
-          Fireshare
+          Clipdings
         </Typography>
         <Typography sx={{ fontSize: 13, color: 'rgba(194, 224, 255, 0.5)', fontWeight: 400 }}>
           {step === 'mfa' ? 'Two-factor authentication' : 'Sign in to your account'}

@@ -5,7 +5,7 @@ table: directory accounts are converted to local accounts by the
 `r3m4n5o6p7q8` migration, which is a one-way change to somebody's database.
 
 An operator who still depends on LDAP should get to make that call themselves,
-so Fireshare refuses to start while any LDAP setting is still present rather
+so Clipdings refuses to start while any LDAP setting is still present rather
 than migrating and then reporting it afterwards. Clearing the variables is the
 operator's acknowledgement that directory logins are going away.
 
@@ -60,16 +60,16 @@ def format_message(found):
         "\n"
         "  LDAP has been discontinued\n"
         "  ---------------------------------------------------------------------\n"
-        "  LDAP authentication has been removed from Fireshare in this version\n"
+        "  LDAP authentication has been removed from Clipdings in this version\n"
         "  and all later versions. This instance still has an LDAP\n"
-        "  configuration, so Fireshare has not started and your database has\n"
+        "  configuration, so Clipdings has not started and your database has\n"
         "  not been modified.\n"
         "\n"
         "  Found the following LDAP settings in the environment:\n"
         "{listed}\n"
         "\n"
         "  To continue the upgrade, remove those variables from your compose\n"
-        "  file (or wherever the environment is set) and start Fireshare again.\n"
+        "  file (or wherever the environment is set) and start Clipdings again.\n"
         "  Removing them confirms that you accept the change below.\n"
         "\n"
         "  What happens when you confirm:\n"

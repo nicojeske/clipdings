@@ -142,8 +142,8 @@ def clear_all_corrupt_videos():
 def send_discord_webhook(webhook_url=None, video_url=None):
     payload = {
         "content": video_url,
-        "username": "Fireshare",
-        "avatar_url": "https://github.com/fireshare-app/fireshare/raw/develop/app/client/src/assets/logo_square.png",
+        "username": "Clipdings",
+        "avatar_url": "https://github.com/nicojeske/clipdings/raw/main/app/client/src/assets/logo_square.png",
     }
     try:
         response = requests.post(webhook_url, json=payload, timeout=15)
@@ -204,11 +204,11 @@ _WEBHOOK_PLACEHOLDER = re.compile(r"\[\[(\w+)\]\]")
 # that _generic_webhook_values fills for a real video.
 GENERIC_WEBHOOK_SAMPLE_VALUES = {
     "video_url": "https://fireshare.test.worked",
-    "video_title": "Fireshare Test Video",
-    "video_description": "A test notification from Fireshare",
-    "uploader_name": "Fireshare",
+    "video_title": "Clipdings Test Video",
+    "video_description": "A test notification from Clipdings",
+    "uploader_name": "Clipdings",
     "game_name": "Test Game",
-    "tags": "Test, Fireshare",
+    "tags": "Test, Clipdings",
 }
 
 def fill_webhook_placeholders(payload, values):

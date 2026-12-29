@@ -5,10 +5,13 @@ import GitHubIcon from '@mui/icons-material/GitHub'
 import VolunteerActivismIcon from '@mui/icons-material/VolunteerActivism'
 import BugReportIcon from '@mui/icons-material/BugReport'
 import NewReleasesIcon from '@mui/icons-material/NewReleases'
+import FavoriteBorderIcon from '@mui/icons-material/FavoriteBorder'
 
-const GITHUB_URL = 'https://github.com/fireshare-app/fireshare'
-const ISSUES_URL = 'https://github.com/fireshare-app/fireshare/issues'
-const KOFI_URL = 'https://ko-fi.com/fireshare'
+const GITHUB_URL = 'https://github.com/nicojeske/clipdings'
+const ISSUES_URL = 'https://github.com/nicojeske/clipdings/issues'
+const KOFI_URL = 'https://ko-fi.com/nicojeske'
+// The author of Fireshare, which Clipdings is built on
+const FIRESHARE_KOFI_URL = 'https://ko-fi.com/fireshare'
 
 const actionIconSx = {
   p: 0.75,
@@ -26,7 +29,7 @@ function VersionBox({ open, releaseNotes, onUpdateClick }) {
   if (!open)
     return (
       <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-        <LightTooltip arrow title={`Fireshare v${import.meta.env.VITE_VERSION}`} placement="right">
+        <LightTooltip arrow title={`Clipdings v${import.meta.env.VITE_VERSION}`} placement="right">
           <Box
             sx={{
               display: 'flex',
@@ -155,7 +158,7 @@ function VersionBox({ open, releaseNotes, onUpdateClick }) {
             <BugReportIcon sx={{ fontSize: 16 }} />
           </IconButton>
         </LightTooltip>
-        <LightTooltip arrow title="Support Fireshare on Ko-fi">
+        <LightTooltip arrow title="Support Clipdings on Ko-fi">
           <IconButton
             aria-label="kofi-link"
             size="small"
@@ -163,6 +166,16 @@ function VersionBox({ open, releaseNotes, onUpdateClick }) {
             onClick={() => window.open(KOFI_URL, '_blank')}
           >
             <VolunteerActivismIcon sx={{ fontSize: 16 }} />
+          </IconButton>
+        </LightTooltip>
+        <LightTooltip arrow title="Support the original author of Fireshare">
+          <IconButton
+            aria-label="fireshare-kofi-link"
+            size="small"
+            sx={actionIconSx}
+            onClick={() => window.open(FIRESHARE_KOFI_URL, '_blank')}
+          >
+            <FavoriteBorderIcon sx={{ fontSize: 16 }} />
           </IconButton>
         </LightTooltip>
       </Box>

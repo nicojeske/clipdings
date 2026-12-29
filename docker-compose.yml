@@ -2,7 +2,7 @@ version: "3"
 services:
   fireshare:
     container_name: fireshare
-    image: shaneisrael/fireshare:latest
+    image: ghcr.io/nicojeske/clipdings:latest-lite
     ports:
       - "8080:80"
     volumes:

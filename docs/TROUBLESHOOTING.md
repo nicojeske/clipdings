@@ -1,4 +1,4 @@
-# Fireshare Troubleshooting Guide
+# Clipdings Troubleshooting Guide
 
 ## Index
 
@@ -87,7 +87,7 @@ proxy_read_timeout 999999s;
 
 The container runs as user/group `PUID`/`PGID` (default: `1000`/`1000`). All mounted directories must be readable and writable by this user.
 
-At startup Fireshare takes ownership of `/data` and `/processed`. It never changes ownership inside `/videos` or `/images`, since those hold your own library; it only claims either one when it is empty (a fresh Docker named volume, for example). If one of them is still not writable, the startup log says so with a line like `/videos is not writable by UID=1000 GID=1000`.
+At startup Clipdings takes ownership of `/data` and `/processed`. It never changes ownership inside `/videos` or `/images`, since those hold your own library; it only claims either one when it is empty (a fresh Docker named volume, for example). If one of them is still not writable, the startup log says so with a line like `/videos is not writable by UID=1000 GID=1000`.
 
 **Symptoms:**
 - Videos scanned but symlinks fail to create
@@ -143,7 +143,7 @@ silently redirects to the home page and login requests return
 in your `docker-compose.yml` / `docker run` command and restart the container.
 
 If you believe your IP *should* be allowed, check the container logs — every blocked attempt logs
-`Blocked login attempt from non-whitelisted IP <ip>`, showing the address Fireshare derived for you.
+`Blocked login attempt from non-whitelisted IP <ip>`, showing the address Clipdings derived for you.
 If that address is your reverse proxy rather than your real client IP, adjust
 `LOGIN_IP_WHITELIST_TRUSTED_PROXIES` (see [Security.md](./Security.md#how-the-client-ip-is-determined)).
 
@@ -176,7 +176,7 @@ not surviving:
 - **`/data` isn't a persistent volume**, or is mounted read-only. Check the mount, then look for
   `generated one and saved it to` in the startup logs. If instead you see `not writable — using an
   ephemeral key`, the container cannot write to `/data`.
-- **`SECRET_KEY` is set to a different value on each start.** Either leave it unset and let Fireshare
+- **`SECRET_KEY` is set to a different value on each start.** Either leave it unset and let Clipdings
   manage it, or set one fixed value.
 
 A single sign-out after upgrading is expected if your compose file still carries the old example
@@ -200,7 +200,7 @@ See [Security.md](./Security.md#the-session-signing-key).
 1. Confirm your GPU supports NVENC. GTX 1050 or newer is required for H.264; RTX 40 series for AV1.
 2. Make sure the container has GPU access. On standard Docker add `runtime: nvidia` or `--gpus all` to your compose file or run command. On **Unraid** add `--gpus=all` to Extra Parameters. The host needs the NVIDIA driver and NVIDIA Container Toolkit installed (on Unraid, the "NVIDIA Driver" plugin).
 3. Check `NVIDIA_DRIVER_CAPABILITIES`. The NVIDIA Container Toolkit only mounts the NVENC library (`libnvidia-encode.so.1`) when this variable includes `video`. The image defaults to `compute,utility,video`; if you override it, keep `video` or use `all`. Older images defaulted to `compute,utility`, so on those you must set it yourself. The telltale sign of this problem is `nvidia-smi` working inside the container while the logs say NVENC is not available to ffmpeg.
-4. If GPU encoding fails, Fireshare automatically falls back to CPU encoding. Check logs to see which encoder is being used.
+4. If GPU encoding fails, Clipdings automatically falls back to CPU encoding. Check logs to see which encoder is being used.
 
 ### Encoder fallback order
 
@@ -246,13 +246,13 @@ DOMAIN=v.example.com
 
 ## LDAP Has Been Removed
 
-LDAP authentication was removed. If Fireshare will not start and the log shows
+LDAP authentication was removed. If Clipdings will not start and the log shows
 `LDAP has been discontinued`, that is deliberate: an `LDAP_*` variable is still
-set, and Fireshare stops before migrating the database so the change cannot
+set, and Clipdings stops before migrating the database so the change cannot
 happen without you knowing.
 
 **To continue the upgrade,** remove every `LDAP_*` variable from your compose
-file and start Fireshare again. The log lists the ones it found. Directory
+file and start Clipdings again. The log lists the ones it found. Directory
 accounts are then converted to local accounts with no password — set one, or
 send an invite, from **Settings → Users**. See
 [Users.md](./Users.md#ldap-has-been-removed) for what is kept and what changes.
@@ -267,7 +267,7 @@ against a directory server.
 
 During a video scan, a lock file is created at `/data/fireshare.lock` to prevent concurrent scans. If the scan process crashes without cleaning up, the lock file remains and subsequent scans will not run.
 
-Fireshare automatically detects and removes stale locks from processes that are no longer running. This happens at the start of each scan cycle.
+Clipdings automatically detects and removes stale locks from processes that are no longer running. This happens at the start of each scan cycle.
 
 If scans appear permanently stuck even after restarting the container, you can manually remove the lock:
 ```sh
@@ -298,7 +298,7 @@ Then wait for the next scan to re-evaluate the files.
 
 ## Database Errors
 
-Fireshare uses SQLite with WAL (Write-Ahead Logging) mode for concurrent access. Most database issues are caused by filesystem problems.
+Clipdings uses SQLite with WAL (Write-Ahead Logging) mode for concurrent access. Most database issues are caused by filesystem problems.
 
 **Common causes:**
 - `/data` is on a network filesystem (NFS, SMB/CIFS) that does not support POSIX file locking — SQLite WAL mode requires proper lock support. Use a local disk or a filesystem that supports `flock`.

@@ -116,7 +116,7 @@ def fetch_member(token, guild_id):
 
 
 def revoke(token):
-    """Best effort: Fireshare never keeps the token, so drop it on Discord's side too."""
+    """Best effort: Clipdings never keeps the token, so drop it on Discord's side too."""
     cfg = current_app.config
     try:
         _request('POST', '/oauth2/token/revoke', data={'token': token, 'token_type_hint': 'access_token'},
@@ -143,7 +143,7 @@ def _slug(name):
 
 def derive_username(discord_username, discord_id, taken):
     """
-    A free Fireshare username for a new Discord account.
+    A free Clipdings username for a new Discord account.
 
     `taken(name)` reports whether a name is already in use (case-insensitively).
     Falls back to discord-<last 6 digits of id> when the Discord name is unusable

@@ -1,22 +1,22 @@
 #!/usr/bin/env python3
-"""PreToolUse guard: Claude works only on the fork nicojeske/fireshare.
+"""PreToolUse guard: Claude works only on the fork nicojeske/clipdings.
 
 Nothing may be read from or written to upstream fireshare-app/fireshare through
 gh or the web. Blocks (exit 2, reason on stderr):
   - any gh command (read or write, including gh api GETs, gh search, gh repo
     view/set-default) that names fireshare-app/fireshare
   - repo-scoped gh commands (pr, issue, label, release, run, workflow, ...)
-    without --repo nicojeske/fireshare (or GH_REPO=nicojeske/fireshare): gh's
+    without --repo nicojeske/clipdings (or GH_REPO=nicojeske/clipdings): gh's
     default repo may resolve to upstream, so reads must be pinned too.
     nicojeske/steamreplay, the owner's client of this API, is accepted as well
   - gh api paths with {owner}/{repo} placeholders; gh api writes to anything
-    but repos/nicojeske/fireshare or repos/nicojeske/steamreplay
+    but repos/nicojeske/clipdings or repos/nicojeske/steamreplay
   - git push to the upstream remote or a fireshare-app URL; pointing origin
     at upstream
   - WebFetch of fireshare-app/fireshare URLs (github.com, api, raw, ...)
 
-Still allowed, because the resolve-upstream-conflicts skill needs them:
-git fetch/merge/log/diff/show against the `upstream` remote.
+Still allowed, to cherry-pick a fix: git fetch/log/diff/show against the
+`upstream` remote.
 
 Heredoc bodies are skipped and quotes are respected, so text inside a heredoc
 or a quoted argument is never mistaken for a command.
@@ -26,7 +26,7 @@ import re
 import shlex
 import sys
 
-FORK = "nicojeske/fireshare"
+FORK = "nicojeske/clipdings"
 # SteamReplay is the owner's own client of this API: issues for its side are filed there.
 ALLOWED = {FORK, "nicojeske/steamreplay"}
 UPSTREAM_RE = re.compile(r"fireshare-app/fireshare", re.I)

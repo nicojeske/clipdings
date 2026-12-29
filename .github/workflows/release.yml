@@ -1,10 +1,8 @@
 name: Release
 
-# Fork-only release pipeline: on a version tag (v1.2.3, v1.2.3-rc.1, ...) build
+# Release pipeline: on a version tag (v1.2.3, v1.2.3-rc.1, ...) build
 # the lite image for amd64/arm64, push it to GHCR and create a GitHub
-# release. The full image isn't needed by this fork, so it isn't built.
-# Upstream's docker-publish-* workflows target upstream's Docker Hub image and
-# are disabled in this fork.
+# release. The full image isn't needed by this project, so it isn't built.
 on:
   push:
     tags:

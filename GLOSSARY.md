@@ -1,4 +1,4 @@
-# Fireshare (fork)
+# Clipdings
 
 A self-hosted library of gaming clips shared within a friend group, extended in this fork toward LLM-assisted highlight compilations.
 

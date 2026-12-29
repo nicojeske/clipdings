@@ -106,7 +106,7 @@ def _count(n, noun):
 
 def _payload(lines, embeds):
     return {
-        'username': 'Fireshare',
+        'username': 'Clipdings',
         'avatar_url': discord_notify.AVATAR_URL,
         'content': '\n'.join(lines),
         'embeds': [{'description': text, 'color': discord_notify.DEFAULT_COLOR} for text in embeds],

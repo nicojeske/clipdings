@@ -16,7 +16,7 @@
     <description>{{ item.description }}</description>
     <pubDate>{{ item.pubDate }}</pubDate>
     <guid isPermaLink="false">{{ item.guid }}</guid>
-    <dc:creator>Fireshare</dc:creator>
+    <dc:creator>Clipdings</dc:creator>
     <media:content url="{{ item.enclosure.url }}" type="{{ item.enclosure.type }}" medium="video" />
     <media:thumbnail url="{{ item.media_thumbnail }}" />
     <enclosure url="{{ item.enclosure.url }}" length="0" type="{{ item.enclosure.type }}" />
