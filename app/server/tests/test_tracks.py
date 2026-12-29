@@ -142,12 +142,12 @@ def test_transcodes_hold_the_mix(app, admin_client, tracks_clip, transcoding, tr
 
 
 @pytest.mark.parametrize("trimmed", [False, True], ids=["untrimmed", "trimmed"])
-def test_the_sdr_copy_holds_the_mix(app, admin_client, tracks_clip, trimmed):
+def test_the_sdr_copy_holds_the_mix(app, admin_client, tracks_clip, trimmed, monkeypatch):
     from fireshare import util
     if "zscale" not in util.ffmpeg_filters() or "tonemap" not in util.ffmpeg_filters():
         pytest.skip("this ffmpeg cannot tone map")
-    vid = tracks_clip()
-    set_info(app, vid, is_hdr=True)
+    monkeypatch.setattr(util, "_vulkan_device_cache", ("checked", None, None, None))  # on the CPU everywhere, as in CI
+    vid = tracks_clip(hdr=True)
     if trimmed:
         trim(admin_client, vid, 0.5, 1.5)
     save(admin_client, vid, tonemap="hable")

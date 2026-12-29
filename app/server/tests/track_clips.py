@@ -20,10 +20,11 @@ TONES = {"mix": 440, "game": 700, "mic": 1000, "voice": 1700, "other": 2300}
 LEVEL = -18.0       # dBFS, the peak of every tone unless `levels` says otherwise
 SILENT_BELOW = -80  # dBFS; what `heard` takes for silence, far below any tone made here
 _RATE = 8000
+HDR10 = ["-x264-params", "colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc"]
 
 
 def write_tracks_clip(path, duration=2.0, color="red", size="160x120", levels=None, lengths=None, starts=None,
-                      sounds=None, names=NAMES, codecs=None, default=0):
+                      sounds=None, names=NAMES, codecs=None, default=0, hdr=False):
     """Write a small mp4 with one audio stream per entry of `names`, in that order. By default it has Tracks.
 
     `levels`: {track: peak in dBFS, None for digital silence}; `lengths`: {track: seconds} for a
@@ -31,8 +32,8 @@ def write_tracks_clip(path, duration=2.0, color="red", size="160x120", levels=No
     [(start, end)]} for one that is silent outside these seconds, or [(start, end, peak in dBFS)]
     for one that changes its level; `codecs`: {track: ffmpeg encoder}
     (AAC otherwise); `default`: the positions of the streams marked default (an int or several). A
-    name that is no Track's plays the tone of its position. Vary `color` so that two clips differ
-    in bytes.
+    name that is no Track's plays the tone of its position. `hdr`: tag the picture as HDR10. Vary
+    `color` so that two clips differ in bytes.
     """
     levels, lengths, starts, sounds, codecs = (given or {} for given in (levels, lengths, starts, sounds, codecs))
     defaults = {default} if isinstance(default, int) else set(default)
@@ -49,7 +50,8 @@ def write_tracks_clip(path, duration=2.0, color="red", size="160x120", levels=No
         maps += ["-map", f"{i + 1}:a"]
         options += [f"-c:a:{i}", codecs.get(track, "aac"), f"-metadata:s:a:{i}", f"handler_name={name}",
                     f"-disposition:a:{i}", "default" if i in defaults else "0"]
-    subprocess.run([*cmd, *maps, "-c:v", "libx264", "-g", "15", "-pix_fmt", "yuv420p", *options, str(path)], check=True)
+    subprocess.run([*cmd, *maps, "-c:v", "libx264", "-g", "15", "-pix_fmt", "yuv420p", *(HDR10 if hdr else []),
+                    *options, str(path)], check=True)
     return path
 
 
